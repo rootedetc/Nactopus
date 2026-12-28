@@ -1,0 +1,16 @@
+[Unit]
+Description=Nactopus daemon
+ConditionPathExists=!/run/prohibit_service_start
+ConditionPathExists=!/opt/nactopus/state/tweaks-disabled
+ConditionPathExists=/opt/nactopus/daemon/nactopusd.sh
+Requires=nactopus-rescue.service
+After=nactopus-rescue.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /opt/nactopus/daemon/nactopusd.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

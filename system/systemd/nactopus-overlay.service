@@ -1,0 +1,17 @@
+[Unit]
+Description=Nactopus Applications overlay
+ConditionPathExists=!/run/prohibit_service_start
+ConditionPathExists=!/opt/nactopus/state/overlay-disabled
+DefaultDependencies=no
+Requires=nactopus-rescue.service
+After=nactopus-rescue.service
+Before=ovip-sys-conn-internet-app.service ovip-sys-veh-polysensorial-app.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/nactopus/system/overlay.sh start
+ExecStop=/bin/sh /opt/nactopus/system/overlay.sh stop
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

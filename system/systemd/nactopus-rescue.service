@@ -1,0 +1,15 @@
+[Unit]
+Description=Nactopus boot recovery
+ConditionPathExists=!/run/prohibit_service_start
+DefaultDependencies=no
+After=opt.mount
+Before=nactopus-overlay.service nactopusd.service
+RequiresMountsFor=/opt/nactopus
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/nactopus/system/nactopus-rescue.sh start
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

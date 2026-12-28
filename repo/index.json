@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "packages": [
+    {
+      "id": "better_camera",
+      "name": "Better Camera",
+      "version": "1.0.0",
+      "category": "camera",
+      "author": "Nactopus examples",
+      "description": "Adjust the camera view layout on a compatible display.",
+      "icon": "payload/icon.png",
+      "firmware": [
+        "44.07.33.32"
+      ],
+      "hardware": [
+        "vp2"
+      ],
+      "conflicts": [],
+      "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "requires_reboot": true,
+      "settings_schema": [
+        {
+          "key": "layout",
+          "label": "View layout",
+          "type": "select",
+          "options": [
+            "Standard",
+            "Wide"
+          ],
+          "default": "Standard"
+        }
+      ],
+      "example": true,
+      "url": null,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "fix_carplay_sound",
+      "name": "CarPlay Sound Fix",
+      "version": "1.0.0",
+      "category": "audio",
+      "author": "Nactopus examples",
+      "description": "Restore the preferred audio source when a CarPlay session ends.",
+      "icon": "payload/icon.png",
+      "firmware": [
+        "44.07.33.32"
+      ],
+      "hardware": [],
+      "conflicts": [],
+      "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "requires_reboot": false,
+      "settings_schema": [
+        {
+          "key": "restore_source",
+          "label": "Restore previous source",
+          "type": "toggle",
+          "default": true
+        }
+      ],
+      "example": true,
+      "url": null,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "id": "menu_brightness",
+      "name": "Menu Brightness",
+      "version": "1.0.0",
+      "category": "interface",
+      "author": "Nactopus examples",
+      "description": "Set the brightness of the homebrew menu at night.",
+      "icon": "payload/icon.png",
+      "firmware": [
+        "44.07.33.32"
+      ],
+      "hardware": [
+        "vp1",
+        "vp2"
+      ],
+      "conflicts": [],
+      "payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "requires_reboot": false,
+      "settings_schema": [
+        {
+          "key": "night_level",
+          "label": "Night brightness (%)",
+          "type": "slider",
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "default": 50
+        }
+      ],
+      "example": true,
+      "url": null,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="nacTeal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38D9EB"/>
+      <stop offset="100%" stop-color="#148FA3"/>
+    </linearGradient>
+    <linearGradient id="nacChrome" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#222E3D"/>
+      <stop offset="100%" stop-color="#111720"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Automotive rounded badge backdrop -->
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#nacChrome)" stroke="#2A3A4F" stroke-width="3"/>
+
+  <!-- Subtle dashboard gauge arc -->
+  <path d="M 28 54 A 36 36 0 0 1 100 54" fill="none" stroke="#1FB6C9" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Octopus dome / mantle -->
+  <path d="M 38 60 C 38 38, 90 38, 90 60 C 90 71, 82 77, 64 77 C 46 77, 38 71, 38 60 Z" fill="url(#nacTeal)"/>
+
+  <!-- Headlight / visor eyes -->
+  <rect x="49" y="55" width="11" height="6" rx="3" fill="#0C1016"/>
+  <rect x="68" y="55" width="11" height="6" rx="3" fill="#0C1016"/>
+  <circle cx="53" cy="58" r="1.5" fill="#E6FBFF"/>
+  <circle cx="72" cy="58" r="1.5" fill="#E6FBFF"/>
+
+  <!-- Circuit-trace tentacles (6 clean symmetrical paths with PCB nodes) -->
+  <g fill="none" stroke="url(#nacTeal)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Far left -->
+    <path d="M 44 73 L 34 83 L 26 83"/>
+    <!-- Mid left -->
+    <path d="M 52 76 L 46 92 L 38 99"/>
+    <!-- Inner left -->
+    <path d="M 60 77 L 58 96 L 54 103"/>
+    <!-- Inner right -->
+    <path d="M 68 77 L 70 96 L 74 103"/>
+    <!-- Mid right -->
+    <path d="M 76 76 L 82 92 L 90 99"/>
+    <!-- Far right -->
+    <path d="M 84 73 L 94 83 L 102 83"/>
+  </g>
+
+  <!-- PCB terminal nodes -->
+  <g fill="#0C1016" stroke="#38D9EB" stroke-width="2.5">
+    <circle cx="24" cy="83" r="3.5"/>
+    <circle cx="36" cy="101" r="3.5"/>
+    <circle cx="53" cy="105" r="3.5"/>
+    <circle cx="75" cy="105" r="3.5"/>
+    <circle cx="92" cy="101" r="3.5"/>
+    <circle cx="104" cy="83" r="3.5"/>
+  </g>
+</svg>
