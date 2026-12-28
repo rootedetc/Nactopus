@@ -1,53 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">Nactopus — silver octopus crest</title>
   <defs>
-    <linearGradient id="nacTeal" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38D9EB"/>
-      <stop offset="100%" stop-color="#148FA3"/>
+    <linearGradient id="alloy" x2="0.28" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".46" stop-color="#dce6ee"/>
+      <stop offset=".72" stop-color="#98adbc"/>
+      <stop offset="1" stop-color="#eef6fa"/>
     </linearGradient>
-    <linearGradient id="nacChrome" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#222E3D"/>
-      <stop offset="100%" stop-color="#111720"/>
+    <linearGradient id="enamel" x2="0" y2="1">
+      <stop stop-color="#1b2b38"/>
+      <stop offset=".64" stop-color="#091119"/>
+      <stop offset="1" stop-color="#101e29"/>
     </linearGradient>
+    <path id="arms" d="M104 101C85 101 69 92 51 71L54 94Q75 113 99 112Z
+      M98 119Q75 120 56 105L61 125Q79 134 96 130Z
+      M98 137Q86 141 66 137L75 153Q89 154 101 149Z
+      M107 154Q98 161 82 163L94 177Q108 171 115 162Z"/>
   </defs>
-
-  <!-- Automotive rounded badge backdrop -->
-  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#nacChrome)" stroke="#2A3A4F" stroke-width="3"/>
-
-  <!-- Subtle dashboard gauge arc -->
-  <path d="M 28 54 A 36 36 0 0 1 100 54" fill="none" stroke="#1FB6C9" stroke-opacity="0.28" stroke-width="3" stroke-linecap="round"/>
-
-  <!-- Octopus dome / mantle -->
-  <path d="M 38 60 C 38 38, 90 38, 90 60 C 90 71, 82 77, 64 77 C 46 77, 38 71, 38 60 Z" fill="url(#nacTeal)"/>
-
-  <!-- Headlight / visor eyes -->
-  <rect x="49" y="55" width="11" height="6" rx="3" fill="#0C1016"/>
-  <rect x="68" y="55" width="11" height="6" rx="3" fill="#0C1016"/>
-  <circle cx="53" cy="58" r="1.5" fill="#E6FBFF"/>
-  <circle cx="72" cy="58" r="1.5" fill="#E6FBFF"/>
-
-  <!-- Circuit-trace tentacles (6 clean symmetrical paths with PCB nodes) -->
-  <g fill="none" stroke="url(#nacTeal)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-    <!-- Far left -->
-    <path d="M 44 73 L 34 83 L 26 83"/>
-    <!-- Mid left -->
-    <path d="M 52 76 L 46 92 L 38 99"/>
-    <!-- Inner left -->
-    <path d="M 60 77 L 58 96 L 54 103"/>
-    <!-- Inner right -->
-    <path d="M 68 77 L 70 96 L 74 103"/>
-    <!-- Mid right -->
-    <path d="M 76 76 L 82 92 L 90 99"/>
-    <!-- Far right -->
-    <path d="M 84 73 L 94 83 L 102 83"/>
+  <path fill="url(#alloy)" d="M18 25Q128 -5 238 25L233 105Q227 188 128 246Q29 188 23 105Z"/>
+  <path fill="url(#enamel)" d="M25 30Q128 3 231 30L226 105Q220 184 128 238Q36 184 30 105Z"/>
+  <g fill="url(#alloy)">
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#arms"/>
+    <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#arms" transform="translate(256 0) scale(-1 1)"/>
+    <path d="M128 43C96 43 79 67 90 94L104 124Q98 146 128 166Q158 146 152 124L166 94C177 67 160 43 128 43Z"/>
   </g>
-
-  <!-- PCB terminal nodes -->
-  <g fill="#0C1016" stroke="#38D9EB" stroke-width="2.5">
-    <circle cx="24" cy="83" r="3.5"/>
-    <circle cx="36" cy="101" r="3.5"/>
-    <circle cx="53" cy="105" r="3.5"/>
-    <circle cx="75" cy="105" r="3.5"/>
-    <circle cx="92" cy="101" r="3.5"/>
-    <circle cx="104" cy="83" r="3.5"/>
-  </g>
+  <path fill="#091119" d="M96 103L124 117Q110 126 96 103M160 103L132 117Q146 126 160 103"/>
+  <path fill="#39c6d6" d="M108 182L118 176L115 194ZM124 180L134 180L127 211ZM140 176L149 182L137 197Z"/>
 </svg>
