@@ -84,6 +84,6 @@ node tests/test_ui.js
 python3 tests/test_tools.py
 ```
 
-The menu overlay and boot recovery design draw on [nac-garage](https://github.com/bogdancraciun67/nac-garage).
+The menu overlay, boot recovery, and native UI are based on [nac-garage](https://github.com/bogdancraciun67/nac-garage).
 
 </details>
