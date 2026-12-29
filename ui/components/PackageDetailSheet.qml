@@ -1,5 +1,6 @@
 // Modal detail & action sheet for inspecting, installing, updating, or removing a package.
 import QtQuick 2.0
+import QtQuick 2.0 as Quick
 import UiKit 1.0
 import "../NactopusTheme.js" as Theme
 
@@ -11,6 +12,27 @@ Item {
     property var pkg: null
     property var deviceInfo: ({})     // { wave: "Wave 4", firmware: "44.07.05.22_NAC-r0", ... }
     property var installedIds: []     // Array of installed package IDs for conflict detection
+    property var installedList: []
+    property bool daemonOnline: true
+    property string loadedPkgId: ""
+    onPkgChanged: {
+        var nextId = pkg ? pkg.id : ""
+        if (nextId !== loadedPkgId) {
+            loadedPkgId = nextId
+            statusMessage = ""
+            bodyScroll.contentY = 0
+        }
+    }
+    readonly property bool isQuarantined: !!(pkg && pkg.quarantined === true)
+    readonly property bool isIncompatible: {
+        if (!pkg) return false
+        if (pkg.compatible === false || (pkg.compatibility && pkg.compatibility.compatible === false)) return true
+        if (pkg.firmware && pkg.firmware.indexOf(deviceInfo.firmware) < 0) return true
+        if (!pkg.hardware || !pkg.hardware.length) return false
+        for (var i = 0; i < pkg.hardware.length; i++)
+            if ((deviceInfo.hardware || []).indexOf(pkg.hardware[i]) >= 0) return false
+        return true
+    }
     property bool busy: false
     property string statusMessage: ""
     property real u: height / 631
@@ -22,15 +44,35 @@ Item {
     signal configureRequested(var pkg)
 
     readonly property bool isInstalled: !!(pkg && pkg.installed)
+    readonly property bool isExample: !!(pkg && pkg.example === true)
     readonly property bool hasUpdate: !!(pkg && pkg.update_available)
-    readonly property bool hasSettings: !!(pkg && pkg.settings_schema && pkg.settings_schema.length > 0)
+    readonly property bool hasSettings: {
+        for (var i = 0; pkg && i < installedList.length; i++) {
+            var installed = installedList[i]
+            if (installed.id === pkg.id) return !!(installed.settings_schema && installed.settings_schema.length)
+        }
+        return false
+    }
+
+    function resolveIcon(iconPath) {
+        if (!iconPath) return "../assets/nactopus-logo.png"
+        var s = String(iconPath)
+        if (s.indexOf("file://") === 0 || s.indexOf("http://") === 0 || s.indexOf("https://") === 0 || s.indexOf("../") === 0)
+            return s
+        return "../assets/nactopus-logo.png"
+    }
 
     function activeConflicts() {
-        if (!pkg || !pkg.conflicts || !pkg.conflicts.length) return []
+        if (!pkg) return []
         var out = []
-        for (var i = 0; i < pkg.conflicts.length; i++) {
+        for (var i = 0; pkg.conflicts && i < pkg.conflicts.length; i++) {
             var cid = pkg.conflicts[i]
             if (installedIds && installedIds.indexOf(cid) !== -1) out.push(cid)
+        }
+        for (var j = 0; j < installedList.length; j++) {
+            var other = installedList[j]
+            if (other.conflicts && other.conflicts.indexOf(pkg.id) >= 0 && out.indexOf(other.id) < 0)
+                out.push(other.id)
         }
         return out
     }
@@ -38,9 +80,19 @@ Item {
     function compatList() {
         if (!pkg) return []
         var badges = []
+        if (isQuarantined) badges.push({ label: "QUARANTINED", ok: false })
+        var i
+        if (pkg.firmware && pkg.firmware.length) {
+            for (i = 0; i < pkg.firmware.length; i++)
+                badges.push({ label: "FW " + pkg.firmware[i], ok: true })
+        }
+        if (pkg.hardware && pkg.hardware.length) {
+            for (i = 0; i < pkg.hardware.length; i++)
+                badges.push({ label: pkg.hardware[i], ok: true })
+        }
         if (pkg.compatibility) {
             if (pkg.compatibility.hardware && pkg.compatibility.hardware.length) {
-                for (var i = 0; i < pkg.compatibility.hardware.length; i++)
+                for (i = 0; i < pkg.compatibility.hardware.length; i++)
                     badges.push({ label: pkg.compatibility.hardware[i], ok: true })
             }
             if (pkg.compatibility.min_firmware) {
@@ -49,7 +101,8 @@ Item {
             if (pkg.compatibility.compatible === false) {
                 badges.push({ label: "INCOMPATIBLE HW/FW", ok: false })
             }
-        } else {
+        }
+        if (badges.length === 0) {
             badges.push({ label: "NAC Wave 3 / 4", ok: true })
         }
         return badges
@@ -97,7 +150,7 @@ Item {
 
                 Image {
                     anchors { fill: parent; margins: Theme.px(8, sheet.u) }
-                    source: (sheet.pkg && sheet.pkg.icon) ? sheet.pkg.icon : "../assets/nactopus-logo.svg"
+                    source: sheet.resolveIcon(sheet.pkg ? sheet.pkg.icon : "")
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -165,7 +218,8 @@ Item {
         }
 
         // Body content
-        Column {
+        Quick.Flickable {
+            id: bodyScroll
             anchors {
                 top: topDiv.bottom
                 topMargin: Theme.px(16, sheet.u)
@@ -176,97 +230,144 @@ Item {
                 leftMargin: Theme.px(24, sheet.u)
                 rightMargin: Theme.px(24, sheet.u)
             }
-            spacing: Theme.px(14, sheet.u)
+            clip: true
+            contentWidth: width
+            contentHeight: bodyColumn.implicitHeight
+            Column {
+                id: bodyColumn
+                width: bodyScroll.width
+                spacing: Theme.px(14, sheet.u)
 
-            // Compatibility badges row
-            Flow {
-                width: parent.width
-                spacing: Theme.px(8, sheet.u)
+                // Compatibility badges row
+                Flow {
+                    width: parent.width
+                    spacing: Theme.px(8, sheet.u)
 
-                Repeater {
-                    model: sheet.compatList()
                     Rectangle {
+                        visible: !!(sheet.pkg && (sheet.pkg.source_id || sheet.pkg.official === false))
+                        property bool externalRepo: !!(sheet.pkg && sheet.pkg.official === false)
+                        width: sourceLabel.implicitWidth + Theme.px(18, sheet.u)
                         height: Theme.px(30, sheet.u)
-                        width: badgeLbl.implicitWidth + Theme.px(18, sheet.u)
                         radius: Theme.px(6, sheet.u)
-                        color: modelData.ok ? Theme.colors.infoSoft : Theme.colors.dangerSoft
+                        color: externalRepo ? Theme.colors.warningSoft : Theme.colors.successSoft
+                        Label {
+                            id: sourceLabel
+                            anchors.centerIn: parent
+                            text: parent.externalRepo ? "3RD-PARTY" : "VERIFIED OFFICIAL"
+                            color: parent.externalRepo ? Theme.colors.warning : Theme.colors.success
+                            font.pixelSize: Theme.px(15, sheet.u)
+                            font.bold: true
+                        }
+                    }
+                    Repeater {
+                        model: sheet.compatList()
+                        Rectangle {
+                            height: Theme.px(30, sheet.u)
+                            width: badgeLbl.implicitWidth + Theme.px(18, sheet.u)
+                            radius: Theme.px(6, sheet.u)
+                            color: modelData.ok ? Theme.colors.infoSoft : Theme.colors.dangerSoft
+                            border.width: 1
+                            border.color: modelData.ok ? Theme.colors.info : Theme.colors.danger
+
+                            Label {
+                                id: badgeLbl
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: modelData.ok ? Theme.colors.info : Theme.colors.danger
+                                font.pixelSize: Theme.px(Theme.typography.badge, sheet.u)
+                                font.weight: Font.Bold
+                            }
+                        }
+                    }
+
+                    // Reboot required badge
+                    Rectangle {
+                        visible: !!(sheet.pkg && (sheet.pkg.requires_reboot || sheet.pkg.reboot_required || sheet.pkg.reboot_needed))
+                        height: Theme.px(30, sheet.u)
+                        width: rbLbl.implicitWidth + Theme.px(18, sheet.u)
+                        radius: Theme.px(6, sheet.u)
+                        color: Theme.colors.warningSoft
                         border.width: 1
-                        border.color: modelData.ok ? Theme.colors.info : Theme.colors.danger
+                        border.color: Theme.colors.warning
 
                         Label {
-                            id: badgeLbl
+                            id: rbLbl
                             anchors.centerIn: parent
-                            text: modelData.label
-                            color: modelData.ok ? Theme.colors.info : Theme.colors.danger
+                            text: "REBOOT REQUIRED"
+                            color: Theme.colors.warning
                             font.pixelSize: Theme.px(Theme.typography.badge, sheet.u)
                             font.weight: Font.Bold
                         }
                     }
                 }
 
-                // Reboot required badge
                 Rectangle {
-                    visible: !!(sheet.pkg && (sheet.pkg.reboot_required || sheet.pkg.reboot_needed))
-                    height: Theme.px(30, sheet.u)
-                    width: rbLbl.implicitWidth + Theme.px(18, sheet.u)
-                    radius: Theme.px(6, sheet.u)
+                    visible: !!(sheet.pkg && sheet.pkg.official === false)
+                    width: parent.width
+                    height: trustText.implicitHeight + Theme.px(20, sheet.u)
+                    color: Theme.colors.warningSoft
+                    radius: Theme.px(8, sheet.u)
+                    Label {
+                        id: trustText
+                        anchors.centerIn: parent
+                        width: parent.width - Theme.px(24, sheet.u)
+                        text: sheet.pkg ? "Third-party source: " + (sheet.pkg.source_name || sheet.pkg.source_id) + " — only install packages from maintainers you trust." : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Theme.colors.warning
+                        font.pixelSize: Theme.px(18, sheet.u)
+                    }
+                }
+
+                Label {
+                    visible: sheet.isIncompatible
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    color: Theme.colors.warning
+                    text: (sheet.pkg && sheet.pkg.compat_reason) || "Incompatible firmware or hardware."
+                }
+
+                // Description
+                Label {
+                    width: parent.width
+                    text: sheet.pkg ? (sheet.pkg.description || sheet.pkg.summary || "No description provided.") : ""
+                    color: Theme.colors.textPrimary
+                    font.pixelSize: Theme.px(Theme.typography.body, sheet.u)
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.25
+                }
+
+                // Conflict warning banner
+                Rectangle {
+                    property var conflicts: sheet.activeConflicts()
+                    visible: conflicts.length > 0
+                    width: parent.width
+                    height: conflictLbl.implicitHeight + Theme.px(20, sheet.u)
+                    radius: Theme.px(8, sheet.u)
                     color: Theme.colors.warningSoft
                     border.width: 1
                     border.color: Theme.colors.warning
 
                     Label {
-                        id: rbLbl
-                        anchors.centerIn: parent
-                        text: "REBOOT REQUIRED"
+                        id: conflictLbl
+                        anchors { fill: parent; margins: Theme.px(10, sheet.u) }
+                        text: "Conflict warning: incompatible with installed package(s): " + parent.conflicts.join(", ")
                         color: Theme.colors.warning
-                        font.pixelSize: Theme.px(Theme.typography.badge, sheet.u)
-                        font.weight: Font.Bold
+                        font.pixelSize: Theme.px(Theme.typography.caption, sheet.u)
+                        font.weight: Font.DemiBold
+                        wrapMode: Text.Wrap
                     }
                 }
-            }
 
-            // Description
-            Label {
-                width: parent.width
-                text: sheet.pkg ? (sheet.pkg.description || sheet.pkg.summary || "No description provided.") : ""
-                color: Theme.colors.textPrimary
-                font.pixelSize: Theme.px(Theme.typography.body, sheet.u)
-                wrapMode: Text.WordWrap
-                maximumLineCount: 5
-                elide: Text.ElideRight
-                lineHeight: 1.25
-            }
-
-            // Conflict warning banner
-            Rectangle {
-                property var conflicts: sheet.activeConflicts()
-                visible: conflicts.length > 0
-                width: parent.width
-                height: conflictLbl.implicitHeight + Theme.px(20, sheet.u)
-                radius: Theme.px(8, sheet.u)
-                color: Theme.colors.warningSoft
-                border.width: 1
-                border.color: Theme.colors.warning
-
+                // Status feedback
                 Label {
-                    id: conflictLbl
-                    anchors { fill: parent; margins: Theme.px(10, sheet.u) }
-                    text: "Conflict warning: incompatible with installed package(s): " + parent.conflicts.join(", ")
-                    color: Theme.colors.warning
+                    visible: sheet.statusMessage !== ""
+                    width: parent.width
+                    text: sheet.statusMessage
+                    color: Theme.colors.accent
                     font.pixelSize: Theme.px(Theme.typography.caption, sheet.u)
-                    font.weight: Font.DemiBold
-                    wrapMode: Text.WordWrap
+                    wrapMode: Text.Wrap
                 }
-            }
-
-            // Status feedback
-            Label {
-                visible: sheet.statusMessage !== ""
-                width: parent.width
-                text: sheet.statusMessage
-                color: Theme.colors.accent
-                font.pixelSize: Theme.px(Theme.typography.caption, sheet.u)
-                wrapMode: Text.WordWrap
             }
         }
 
@@ -293,6 +394,7 @@ Item {
             }
 
             Row {
+                enabled: sheet.daemonOnline && !sheet.busy
                 visible: !sheet.busy
                 anchors { right: parent.right; rightMargin: Theme.px(24, sheet.u); verticalCenter: parent.verticalCenter }
                 spacing: Theme.px(14, sheet.u)
@@ -339,22 +441,29 @@ Item {
 
                 // Install or Update primary CTA
                 Rectangle {
+                    opacity: pMouse.enabled ? 1 : 0.55
                     visible: !sheet.isInstalled || sheet.hasUpdate
-                    width: Theme.px(176, sheet.u)
+                    width: Theme.px(sheet.isExample && !sheet.hasUpdate ? 200 : 176, sheet.u)
                     height: Theme.px(60, sheet.u)
                     radius: Theme.px(Theme.spacing.buttonRadius, sheet.u)
-                    color: pMouse.pressed ? Theme.colors.accentPressed : Theme.colors.accent
+                    color: sheet.isExample && !sheet.hasUpdate
+                           ? Theme.colors.bgSurfaceElevated
+                           : (pMouse.pressed ? Theme.colors.accentPressed : Theme.colors.accent)
+                    border.width: sheet.isExample && !sheet.hasUpdate ? 1 : 0
+                    border.color: Theme.colors.borderSubtle
 
                     Label {
                         anchors.centerIn: parent
-                        text: sheet.hasUpdate ? "Update" : "Install"
-                        color: Theme.colors.bgBase
+                        text: sheet.hasUpdate ? "Update" : (sheet.isExample ? "EXAMPLE ONLY" : "Install")
+                        color: sheet.isExample && !sheet.hasUpdate ? Theme.colors.textMuted : Theme.colors.bgBase
                         font.pixelSize: Theme.px(Theme.typography.body, sheet.u)
                         font.weight: Font.Bold
                     }
                     MouseArea {
                         id: pMouse
                         anchors.fill: parent
+                        enabled: sheet.daemonOnline && !sheet.busy && !sheet.isExample && !sheet.isIncompatible &&
+                                 !sheet.isQuarantined && sheet.activeConflicts().length === 0
                         onClicked: {
                             if (sheet.hasUpdate) sheet.updateRequested(sheet.pkg)
                             else sheet.installRequested(sheet.pkg)

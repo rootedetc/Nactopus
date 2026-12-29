@@ -3,13 +3,14 @@ Description=Nactopus Applications overlay
 ConditionPathExists=!/run/prohibit_service_start
 ConditionPathExists=!/opt/nactopus/state/overlay-disabled
 DefaultDependencies=no
-Requires=nactopus-rescue.service
-After=nactopus-rescue.service
-Before=ovip-sys-conn-internet-app.service ovip-sys-veh-polysensorial-app.service
+Wants=nactopus-rescue.service
+After=tmp.mount nactopus-rescue.service
+Before=ovip-sys-conn-internet-app.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+TimeoutStartSec=30
 ExecStart=/bin/sh /opt/nactopus/system/overlay.sh start
 ExecStop=/bin/sh /opt/nactopus/system/overlay.sh stop
 

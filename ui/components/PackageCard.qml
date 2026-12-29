@@ -9,6 +9,8 @@ Item {
     property var pkg: ({})            // Package object from state.json
     property real u: 1
     property string mode: "store"     // "store" or "manage"
+    property bool daemonOnline: true
+    readonly property bool isQuarantined: !!pkg.quarantined
     property bool busy: false
 
     signal clicked(var pkg)
@@ -21,6 +23,14 @@ Item {
     readonly property bool isEnabled: pkg.enabled !== false
     readonly property bool needsReboot: !!pkg.reboot_needed
     readonly property bool hasSettings: !!(pkg.settings_schema && pkg.settings_schema.length > 0)
+
+    function resolveIcon(iconPath) {
+        if (!iconPath) return "../assets/nactopus-logo.png"
+        var s = String(iconPath)
+        if (s.indexOf("file://") === 0 || s.indexOf("http://") === 0 || s.indexOf("https://") === 0 || s.indexOf("../") === 0)
+            return s
+        return "../assets/nactopus-logo.png"
+    }
 
     Rectangle {
         id: bg
@@ -48,7 +58,7 @@ Item {
     MouseArea {
         id: touchArea
         anchors.fill: parent
-        enabled: card.mode === "store" && !card.busy
+        enabled: card.mode === "store" && !card.busy && card.daemonOnline
         onClicked: card.clicked(card.pkg)
     }
 
@@ -74,7 +84,7 @@ Item {
 
                 Image {
                     anchors { fill: parent; margins: Theme.px(6, card.u) }
-                    source: card.pkg.icon || "../assets/nactopus-logo.svg"
+                    source: card.resolveIcon(card.pkg.icon)
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -130,6 +140,25 @@ Item {
             anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
             spacing: Theme.px(8, card.u)
 
+            Rectangle {
+                visible: !!card.pkg.source_id || card.pkg.official === false
+                height: Theme.px(28, card.u)
+                width: Math.min(originText.implicitWidth + Theme.px(16, card.u), badgeRow.width * 0.34)
+                radius: Theme.px(6, card.u)
+                color: card.pkg.official === false ? Theme.colors.warningSoft : Theme.colors.successSoft
+                Label {
+                    id: originText
+                    anchors.centerIn: parent
+                    width: Math.max(0, parent.width - Theme.px(16, card.u))
+                    text: card.pkg.official === false ? (card.pkg.source_name || card.pkg.source_id) : "OFFICIAL \u2713"
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font.pixelSize: Theme.px(15, card.u)
+                    font.bold: true
+                    color: card.pkg.official === false ? Theme.colors.warning : Theme.colors.success
+                }
+            }
+
             // Category badge
             Rectangle {
                 visible: !!card.pkg.category
@@ -176,7 +205,7 @@ Item {
         // Left clickable info region (opens detail sheet)
         MouseArea {
             anchors { top: parent.top; bottom: parent.bottom; left: parent.left; right: manageControls.left }
-            enabled: !card.busy
+            enabled: !card.busy && card.daemonOnline
             onClicked: card.clicked(card.pkg)
         }
 
@@ -193,7 +222,7 @@ Item {
 
                 Image {
                     anchors { fill: parent; margins: Theme.px(6, card.u) }
-                    source: card.pkg.icon || "../assets/nactopus-logo.svg"
+                    source: card.resolveIcon(card.pkg.icon)
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                 }
@@ -209,6 +238,8 @@ Item {
                     width: parent.width
 
                     Label {
+                        width: Math.max(0, parent.width - (card.isQuarantined ? quarantineLbl.implicitWidth + Theme.px(24, card.u) : 0)
+                                        - (card.needsReboot ? rebootLbl.implicitWidth + Theme.px(24, card.u) : 0))
                         text: card.pkg.name || card.pkg.id || "Unknown"
                         color: card.isEnabled ? Theme.colors.textPrimary : Theme.colors.textMuted
                         font.pixelSize: Theme.px(Theme.typography.h3, card.u)
@@ -217,6 +248,24 @@ Item {
                         maximumLineCount: 1
                     }
 
+                    // Quarantine indicator pill
+                    Rectangle {
+                        visible: card.isQuarantined
+                        height: Theme.px(24, card.u)
+                        width: quarantineLbl.implicitWidth + Theme.px(14, card.u)
+                        radius: Theme.px(6, card.u)
+                        color: Theme.colors.dangerSoft
+                        anchors.verticalCenter: parent.verticalCenter
+
+                        Label {
+                            id: quarantineLbl
+                            anchors.centerIn: parent
+                            text: "QUARANTINED"
+                            color: Theme.colors.danger
+                            font.pixelSize: Theme.px(13, card.u)
+                            font.weight: Font.Bold
+                        }
+                    }
                     // Reboot-needed indicator pill
                     Rectangle {
                         visible: card.needsReboot
@@ -240,6 +289,7 @@ Item {
                 Label {
                     width: parent.width
                     text: "v" + (card.pkg.version || "0.0.0")
+                          + (card.pkg.official === false ? "  ·  " + (card.pkg.source_name || card.pkg.source_id) : "")
                           + (card.pkg.category ? "  \u00b7  " + card.pkg.category : "")
                           + (card.busy ? "  \u00b7  Working..." : (card.isEnabled ? "  \u00b7  Active" : "  \u00b7  Disabled"))
                     color: card.busy ? Theme.colors.accent : Theme.colors.textSecondary
@@ -259,7 +309,7 @@ Item {
             ToggleSwitch {
                 anchors.verticalCenter: parent.verticalCenter
                 checkable: false
-                enabled: !card.busy
+                enabled: !card.busy && card.daemonOnline && !card.isQuarantined
                 checked: card.isEnabled
                 onClicked: card.toggleEnabled(card.pkg.id, !card.isEnabled)
             }
@@ -268,7 +318,7 @@ Item {
             Rectangle {
                 visible: card.hasSettings
                 width: Theme.px(126, card.u)
-                height: Theme.px(56, card.u)
+                height: Theme.px(60, card.u)
                 radius: Theme.px(Theme.spacing.buttonRadius, card.u)
                 color: cfgMouse.pressed ? Theme.colors.accentPressed : Theme.colors.accentSoft
                 border.width: 1
@@ -285,7 +335,7 @@ Item {
                 MouseArea {
                     id: cfgMouse
                     anchors.fill: parent
-                    enabled: !card.busy
+                    enabled: !card.busy && card.daemonOnline
                     onClicked: card.configureRequested(card.pkg)
                 }
             }
@@ -293,7 +343,7 @@ Item {
             // Remove button
             Rectangle {
                 width: Theme.px(108, card.u)
-                height: Theme.px(56, card.u)
+                height: Theme.px(60, card.u)
                 radius: Theme.px(Theme.spacing.buttonRadius, card.u)
                 color: rmMouse.pressed ? Theme.colors.danger : Theme.colors.dangerSoft
                 border.width: 1
@@ -310,7 +360,7 @@ Item {
                 MouseArea {
                     id: rmMouse
                     anchors.fill: parent
-                    enabled: !card.busy
+                    enabled: !card.busy && card.daemonOnline
                     onClicked: card.removeRequested(card.pkg)
                 }
             }

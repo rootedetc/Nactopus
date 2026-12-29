@@ -3,8 +3,9 @@ Description=Nactopus daemon
 ConditionPathExists=!/run/prohibit_service_start
 ConditionPathExists=!/opt/nactopus/state/tweaks-disabled
 ConditionPathExists=/opt/nactopus/daemon/nactopusd.sh
-Requires=nactopus-rescue.service
-After=nactopus-rescue.service
+Wants=nactopus-rescue.service
+DefaultDependencies=no
+After=tmp.mount nactopus-rescue.service
 
 [Service]
 Type=simple

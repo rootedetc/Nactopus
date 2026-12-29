@@ -1,5 +1,11 @@
 {
   "schema_version": 1,
+  "repo": {
+    "name": "Nactopus Official",
+    "description": "Official Nactopus homebrew packages for PSA NAC Wave 4.",
+    "maintainer": "Nactopus",
+    "url": "https://raw.githubusercontent.com/rootedetc/Nactopus/main/repo/index.json"
+  },
   "packages": [
     {
       "id": "better_camera",

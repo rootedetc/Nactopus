@@ -50,10 +50,25 @@ On failed enable, call disable. On failed settings edits, restore the previous s
 
 ## Catalog
 
-`repo/index.json` contains `schema_version: 1` and a `packages` array with unique IDs. Each entry copies the embedded manifest, moving its payload digest from `sha256` to `payload_sha256` to reserve the catalog key `sha256` for the download. Add three catalog-only fields.
+`repo/index.json` (and any third-party repository `index.json`) contains `schema_version: 1`, an optional `repo` metadata object, and a `packages` array with unique IDs.
+
+Optional `repo` fields:
+
+| Field | Type |
+| --- | --- |
+| `name` | Nonempty display name |
+| `description` | Short repository description |
+| `maintainer` | Maintainer name or handle |
+| `url` | Public HTTPS URL of `index.json` |
+
+Each entry in `packages` copies the embedded manifest, moving its payload digest from `sha256` to `payload_sha256` to reserve the catalog key `sha256` for the download. Add three catalog-only fields.
 
 - `example` is a boolean. True means display only. All-zero digests and null URLs are reserved for these fixtures.
 - `url` is the HTTPS archive URL for a release.
 - `sha256` is the lowercase 64-digit SHA-256 of the exact compressed archive, including hooks.
 
 For releases, verify publisher authentication and archive digest before extraction. Reverse the digest mapping and compare every embedded manifest field with the catalog entry and verify the payload digest before invoking any hook.
+
+### Multi-source notes
+
+Nactopus supports an official source (`etc/sources.json`) plus user-added third-party sources. Each source maintains its own cached catalog (`cache/sources/<source_id>.json`) and optional pinned OpenSSL public key (`etc/keys/<source_id>.pub`). Installed packages remain bound to their originating `source_id` so updates only come from the same source and third-party repos cannot hijack official packages.

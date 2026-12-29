@@ -1,0 +1,20 @@
+[Unit]
+Description=Nactopus live HMI crash guard
+ConditionPathExists=!/run/prohibit_service_start
+ConditionPathExists=!/opt/nactopus/state/overlay-disabled
+DefaultDependencies=no
+After=nactopus-overlay.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+Nice=10
+Restart=on-failure
+RestartSec=5
+StartLimitInterval=600
+StartLimitBurst=5
+ExecStart=/bin/sh -c 'test -e /opt/nactopus/system/overlay.sh || exit 0; exec /bin/sh /opt/nactopus/system/overlay.sh guard'
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

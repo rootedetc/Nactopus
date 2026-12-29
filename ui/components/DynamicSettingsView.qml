@@ -1,4 +1,4 @@
-// Plug-and-play dynamic settings view rendered from a tweak's `settings_schema`.
+// Plug-and-play dynamic settings view rendered from a tweak's settings_schema.
 // Supports native NAC ToggleSwitch ("toggle"/"bool"), Slider ("slider"/"range"),
 // and segmented option selector ("select"/"choice").
 import QtQuick 2.0
@@ -14,16 +14,23 @@ Item {
     property var pkg: null
     property real u: height / 631
     property var draftValues: ({})
+    property string loadedPkgId: ""
+    property int draftRevision: 0
     property bool dirty: false
     property bool busy: false
+    property bool daemonOnline: true
     property string feedback: ""
 
     signal backRequested()
-    signal saveRequested(string pkgId, var values)
+    signal saveRequested(string pkgId, var values, int revision)
 
     onPkgChanged: {
-        dirty = false
-        feedback = ""
+        if (!pkg || pkg.id !== loadedPkgId) {
+            loadedPkgId = pkg ? pkg.id : ""
+            dirty = false
+            feedback = ""
+            draftRevision = 0
+        } else if (dirty) return
         var init = {}
         if (pkg && pkg.settings_schema) {
             var current = pkg.settings_values || {}
@@ -40,6 +47,7 @@ Item {
         for (var k in draftValues) copy[k] = draftValues[k]
         copy[key] = val
         draftValues = copy
+        draftRevision++
         dirty = true
         feedback = ""
     }
@@ -88,7 +96,7 @@ Item {
 
             Label {
                 anchors.centerIn: parent
-                text: view.busy ? "Saving..." : "Apply"
+                text: !view.daemonOnline ? "Offline" : (view.busy ? "Saving..." : "Apply")
                 color: view.dirty && !view.busy ? Theme.colors.bgBase : Theme.colors.textMuted
                 font.pixelSize: Theme.px(Theme.typography.body, view.u)
                 font.weight: Font.Bold
@@ -97,7 +105,7 @@ Item {
                 id: saveMouse
                 anchors.fill: parent
                 enabled: view.dirty && !view.busy
-                onClicked: view.saveRequested(view.pkg.id, view.draftValues)
+                onClicked: view.saveRequested(view.pkg.id, view.draftValues, view.draftRevision)
             }
         }
 
@@ -195,6 +203,7 @@ Item {
                     }
 
                     Slider {
+                        enabled: !view.busy
                         width: Theme.px(350, view.u)
                         anchors.verticalCenter: parent.verticalCenter
                         minimum: rowItem.field.min !== undefined ? rowItem.field.min : 0
@@ -204,50 +213,60 @@ Item {
                         showProgress: true
                         onValueUpdated: {
                             var snapped = Math.round((value - minimum) / stepSize) * stepSize + minimum
-                            view.setValue(rowItem.field.key, Number(snapped.toFixed(2)))
+                            var isIntStep = Math.floor(stepSize) === stepSize && Math.floor(minimum) === minimum
+                            view.setValue(rowItem.field.key, isIntStep ? Math.round(snapped) : Number(snapped.toFixed(2)))
                         }
                     }
                 }
 
                 // 3) SELECT / CHOICE (native NAC segmented bar)
-                Row {
+                Quick.Flickable {
                     visible: rowItem.fType === "select" || rowItem.fType === "choice"
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    spacing: Theme.px(4, view.u)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width
+                    height: Theme.px(68, view.u)
+                    contentWidth: optRow.implicitWidth
+                    contentHeight: height
+                    clip: true
+                    flickableDirection: Quick.Flickable.HorizontalFlick
+                    Row {
+                        id: optRow
+                        spacing: Theme.px(4, view.u)
 
-                    Repeater {
-                        model: (rowItem.field.options && rowItem.field.options.length) ? rowItem.field.options : []
-                        Item {
-                            property bool selected: String(rowItem.currentVal) === String(modelData.value !== undefined ? modelData.value : modelData)
-                            property string optLabel: modelData.label !== undefined ? modelData.label : String(modelData)
-                            property var optValue: modelData.value !== undefined ? modelData.value : modelData
+                        Repeater {
+                            model: (rowItem.field.options && rowItem.field.options.length) ? rowItem.field.options : []
+                            Item {
+                                property bool selected: String(rowItem.currentVal) === String(modelData.value !== undefined ? modelData.value : modelData)
+                                property string optLabel: modelData.label !== undefined ? modelData.label : String(modelData)
+                                property var optValue: modelData.value !== undefined ? modelData.value : modelData
 
-                            width: Math.max(Theme.px(100, view.u), optLbl.implicitWidth + Theme.px(28, view.u))
-                            height: Theme.px(68, view.u)
+                                width: Math.max(Theme.px(100, view.u), optLbl.implicitWidth + Theme.px(28, view.u))
+                                height: Theme.px(68, view.u)
 
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: Theme.px(6, view.u)
-                                color: optTouch.pressed ? Theme.colors.bgSurfacePressed : (selected ? Theme.colors.accentSoft : Theme.colors.bgSurface)
-                            }
-                            Label {
-                                id: optLbl
-                                anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: -Theme.px(4, view.u) }
-                                text: optLabel
-                                color: selected ? Theme.colors.textPrimary : Theme.colors.textSecondary
-                                font.pixelSize: Theme.px(Theme.typography.caption, view.u)
-                                font.weight: selected ? Font.Bold : Font.Normal
-                            }
-                            Rectangle {
-                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                height: selected ? Theme.px(6, view.u) : Theme.px(2, view.u)
-                                color: selected ? Theme.colors.accent : Theme.colors.borderSubtle
-                            }
-                            MouseArea {
-                                id: optTouch
-                                anchors.fill: parent
-                                enabled: !view.busy
-                                onClicked: view.setValue(rowItem.field.key, optValue)
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Theme.px(6, view.u)
+                                    color: optTouch.pressed ? Theme.colors.bgSurfacePressed : (selected ? Theme.colors.accentSoft : Theme.colors.bgSurface)
+                                }
+                                Label {
+                                    id: optLbl
+                                    anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: -Theme.px(4, view.u) }
+                                    text: optLabel
+                                    color: selected ? Theme.colors.textPrimary : Theme.colors.textSecondary
+                                    font.pixelSize: Theme.px(Theme.typography.caption, view.u)
+                                    font.weight: selected ? Font.Bold : Font.Normal
+                                }
+                                Rectangle {
+                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                                    height: selected ? Theme.px(6, view.u) : Theme.px(2, view.u)
+                                    color: selected ? Theme.colors.accent : Theme.colors.borderSubtle
+                                }
+                                MouseArea {
+                                    id: optTouch
+                                    anchors.fill: parent
+                                    enabled: !view.busy
+                                    onClicked: view.setValue(rowItem.field.key, optValue)
+                                }
                             }
                         }
                     }

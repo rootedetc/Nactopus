@@ -82,17 +82,17 @@ function ambiance(styleObj, prop, fallback) {
 function categoryColor(category) {
     var c = (category || "").toLowerCase()
     if (c === "camera" || c === "video") return colors.info
-    if (c === "audio" || c === "theme" || c === "ui") return colors.accent
-    if (c === "system" || c === "kernel" || c === "rescue") return colors.warning
-    if (c === "telemetry" || c === "can") return colors.success
+    if (c === "audio" || c === "interface" || c === "theme" || c === "ui") return colors.accent
+    if (c === "utility" || c === "system" || c === "kernel" || c === "rescue") return colors.warning
+    if (c === "app" || c === "telemetry" || c === "can") return colors.success
     return colors.textSecondary
 }
 
 function categoryBg(category) {
     var c = (category || "").toLowerCase()
     if (c === "camera" || c === "video") return colors.infoSoft
-    if (c === "audio" || c === "theme" || c === "ui") return colors.accentSoft
-    if (c === "system" || c === "kernel" || c === "rescue") return colors.warningSoft
-    if (c === "telemetry" || c === "can") return colors.successSoft
+    if (c === "audio" || c === "interface" || c === "theme" || c === "ui") return colors.accentSoft
+    if (c === "utility" || c === "system" || c === "kernel" || c === "rescue") return colors.warningSoft
+    if (c === "app" || c === "telemetry" || c === "can") return colors.successSoft
     return colors.bgSurfaceElevated
 }

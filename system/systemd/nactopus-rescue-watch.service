@@ -1,0 +1,19 @@
+[Unit]
+Description=Nactopus boot-loop rescue watcher
+ConditionPathExists=!/run/prohibit_service_start
+DefaultDependencies=no
+After=nactopus-rescue.service nactopus-overlay.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+Nice=10
+Restart=on-failure
+RestartSec=5
+StartLimitInterval=600
+StartLimitBurst=5
+ExecStart=/bin/sh -c 'test -e /opt/nactopus/system/nactopus-rescue.sh || exit 0; exec /bin/sh /opt/nactopus/system/nactopus-rescue.sh watch'
+
+[Install]
+WantedBy=oip-cpi-mandatory.target

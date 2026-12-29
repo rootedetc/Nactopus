@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "official",
+      "name": "Official Nactopus Repository",
+      "url": "https://raw.githubusercontent.com/rootedetc/nactopus-official-repo/main/index.json",
+      "official": true,
+      "verified": true,
+      "enabled": true
+    }
+  ]
+}
