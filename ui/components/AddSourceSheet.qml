@@ -25,165 +25,103 @@ Item {
         else urlText += key
     }
 
-    Rectangle { anchors.fill: parent; color: Theme.colors.bgModalScrim }
-    MouseArea { anchors.fill: parent }
-    Rectangle {
-        anchors.centerIn: parent
-        width: Math.min(parent.width - Theme.px(32, sheet.u), Theme.px(1080, sheet.u))
-        height: layout.implicitHeight + Theme.px(32, sheet.u)
-        radius: Theme.px(14, sheet.u)
-        color: Theme.colors.bgSurface
-        border.color: Theme.colors.borderStrong
+    Rectangle { anchors.fill: parent; color: Theme.ambiance(Style, "global_content_background_color", "#000000") }
+    Image { anchors.fill: parent; source: Theme.ambiance(Style, "secondaryScreenBackgroundImageSource", "") }
+    MouseArea { anchors.fill: parent }            // touches do not reach the page below
 
-        Column {
-            id: layout
-            anchors.centerIn: parent
-            width: parent.width - Theme.px(32, sheet.u)
-            spacing: Theme.px(10, sheet.u)
-            Item {
-                width: parent.width
-                height: Theme.px(54, sheet.u)
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Add Repository Source"
-                    color: Theme.colors.textPrimary
-                    font.pixelSize: Theme.px(26, sheet.u)
-                    font.bold: true
-                }
-                Rectangle {
-                    anchors.right: parent.right
-                    width: Theme.px(112, sheet.u)
-                    height: parent.height
-                    radius: Theme.px(8, sheet.u)
-                    color: closeTap.pressed ? Theme.colors.bgSurfacePressed : Theme.colors.bgSurfaceElevated
-                    Label {
-                        anchors.centerIn: parent
-                        text: "Close"
-                        color: Theme.colors.textPrimary
-                        font.pixelSize: Theme.px(18, sheet.u)
-                    }
-                    MouseArea {
-                        id: closeTap
-                        anchors.fill: parent
-                        enabled: !sheet.busy
-                        onClicked: sheet.closeRequested()
-                    }
-                }
-            }
-            Rectangle {
-                width: parent.width
-                height: Theme.px(58, sheet.u)
-                color: Theme.colors.bgBase
-                border.color: Theme.colors.accent
-                radius: Theme.px(8, sheet.u)
-                Text {
-                    anchors { left: parent.left; leftMargin: Theme.px(14, sheet.u); verticalCenter: parent.verticalCenter }
-                    width: parent.width - Theme.px(28, sheet.u)
-                    text: sheet.urlText + "|"
-                    textFormat: Text.PlainText
-                    elide: Text.ElideLeft
-                    color: Theme.colors.textPrimary
-                    font.family: "monospace"
-                    font.pixelSize: Theme.px(22, sheet.u)
-                }
-            }
-            Repeater {
-                model: 5
-                Row {
-                    id: keyRow
-                    property bool shortcuts: index === 0
-                    property var keys: [
-                        ["github.com/", "https://", "/index.json", ".com", ".io", "raw.githubusercontent.com/"],
-                        "1234567890".split(""),
-                        "qwertyuiop".split(""),
-                        "asdfghjkl-_".split(""),
-                        "zxcvbnm./".split("").concat(["⌫", "Clear"])
-                    ][index]
-                    width: layout.width
-                    spacing: Theme.px(6, sheet.u)
-                    enabled: !sheet.busy
-                    Repeater {
-                        model: keyRow.keys
-                        Rectangle {
-                            property real share: keyRow.shortcuts ? [0.18, 0.13, 0.17, 0.1, 0.08, 0.34][index] : 1 / keyRow.keys.length
-                            width: Math.floor((keyRow.width - (keyRow.keys.length - 1) * keyRow.spacing) * share)
-                            height: Theme.px(50, sheet.u)
-                            radius: Theme.px(7, sheet.u)
-                            color: keyTap.pressed ? Theme.colors.accentPressed :
-                                   (keyRow.shortcuts ? Theme.colors.accentSoft : Theme.colors.bgSurfaceElevated)
-                            Label {
-                                anchors.centerIn: parent
-                                text: modelData
-                                color: Theme.colors.textPrimary
-                                font.pixelSize: Theme.px(keyRow.shortcuts ? 16 : (modelData === "Clear" ? 17 : 23), sheet.u)
-                            }
-                            MouseArea {
-                                id: keyTap
-                                anchors.fill: parent
-                                onClicked: sheet.enterKey(modelData)
-                            }
+    Item {
+        id: header
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        height: Theme.ambiance(Style, "fcb_header_height", Theme.px(88, u))
+
+        BackButton {
+            id: arrow
+            width: ScreenInfo.dpiPx(80)
+            height: parent.height
+            onClicked: sheet.closeRequested()
+            VerticalSeparator { anchors.right: parent.right; visible: !arrow.pressed }
+        }
+        Label {
+            anchors { left: arrow.right; leftMargin: Theme.ambiance(Style, "global_margin_4", 24); right: noteLabel.left; verticalCenter: parent.verticalCenter }
+            color: Theme.ambiance(Style, "global_header_font_color", "#FFFFFF")
+            font.capitalization: Theme.ambiance(Style, "global_header_font_capitalize", Font.MixedCase)
+            font.family: Theme.ambiance(Style, "global_header_font_family", "Peugeot")
+            font.pixelSize: Theme.ambiance(Style, "global_header_font_size", 34 * u)
+            font.weight: Font.Light
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            maximumLineCount: 1
+            text: "Add Source"
+        }
+        NacText {
+            id: noteLabel
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            width: parent.width / 2
+            color: Theme.ambiance(Style, "color_orange", "#F59E0B")
+            text: sheet.errorMessage
+        }
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: Theme.ambiance(Style, "global_header_bottom_line_height", 2)
+            color: Theme.ambiance(Style, "global_header_bottom_line_color", "#2EA8E6")
+        }
+    }
+    Rectangle {
+        id: inputBox
+        anchors { top: header.bottom; left: parent.left; right: parent.right; margins: 12 * u }
+        height: 64 * u
+        color: "transparent"
+        border.color: Theme.ambiance(Style, "color_3", "#334155")
+        NacText {
+            anchors { fill: parent; margins: 10 * u }
+            verticalAlignment: Text.AlignVCenter
+            size: 32 * u
+            textFormat: Text.PlainText
+            elide: Text.ElideLeft
+            text: sheet.urlText
+        }
+    }
+    Column {
+        id: keyboard
+        anchors { top: inputBox.bottom; bottom: actions.top; left: parent.left; right: parent.right; margins: 10 * u }
+        enabled: !sheet.busy
+        Repeater {
+            model: ["1234567890".split(""), "qwertyuiop".split(""), "asdfghjkl-_".split(""), "zxcvbnm./".split(""), ["https://", "github.com/", "raw.githubusercontent.com/", "/index.json", "⌫"]]
+            Row {
+                id: keyRow
+                property var keys: modelData
+                width: keyboard.width
+                height: Math.max(Theme.px(50, sheet.u), keyboard.height / 5)
+                Repeater {
+                    model: keyRow.keys
+                    Rectangle {
+                        width: keyRow.width / keyRow.keys.length
+                        height: keyRow.height
+                        color: touch.pressed ? Theme.ambiance(Style, "global_button_background_color_down", "#1E3A5F") : "transparent"
+                        NacText {
+                            anchors.centerIn: parent
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            size: modelData.length > 10 ? 22 * sheet.u : 30 * sheet.u
+                            text: modelData === "raw.githubusercontent.com/" ? "GitHub Raw" : modelData
                         }
+                        MouseArea { id: touch; anchors.fill: parent; onClicked: sheet.enterKey(modelData) }
                     }
                 }
             }
-            Rectangle {
-                visible: sheet.errorMessage !== "" || !sheet.daemonOnline
-                width: parent.width
-                height: Theme.px(46, sheet.u)
-                color: Theme.colors.dangerSoft
-                radius: Theme.px(6, sheet.u)
-                Label {
-                    anchors.centerIn: parent
-                    width: parent.width - Theme.px(20, sheet.u)
-                    text: sheet.errorMessage || "Daemon offline"
-                    textFormat: Text.PlainText
-                    color: Theme.colors.danger
-                    font.pixelSize: Theme.px(17, sheet.u)
-                    elide: Text.ElideRight
-                }
-            }
-            Item {
-                width: parent.width
-                height: Theme.px(60, sheet.u)
-                Label {
-                    anchors { left: parent.left; right: actions.left; rightMargin: Theme.px(14, sheet.u); verticalCenter: parent.verticalCenter }
-                    text: "GitHub shorthand https://github.com/user/repo auto-expands to main/index.json"
-                    wrapMode: Text.Wrap
-                    font.pixelSize: Theme.px(16, sheet.u)
-                    color: Theme.colors.textSecondary
-                }
-                Row {
-                    id: actions
-                    anchors.right: parent.right
-                    spacing: Theme.px(10, sheet.u)
-                    Repeater {
-                        model: ["Cancel", "Add Source"]
-                        Rectangle {
-                            width: Theme.px(index ? 158 : 116, sheet.u)
-                            height: Theme.px(60, sheet.u)
-                            radius: Theme.px(8, sheet.u)
-                            color: index ? Theme.colors.accent : Theme.colors.bgSurfaceElevated
-                            enabled: !sheet.busy && (!index || (sheet.daemonOnline && sheet.urlText.indexOf("https://") === 0 && sheet.urlText.length > 10))
-                            opacity: enabled ? (footerTap.pressed ? 0.7 : 1) : 0.45
-                            Label {
-                                anchors.centerIn: parent
-                                text: index && sheet.busy ? "Working..." : modelData
-                                color: index ? Theme.colors.bgBase : Theme.colors.textPrimary
-                                font.pixelSize: Theme.px(18, sheet.u)
-                                font.bold: true
-                            }
-                            MouseArea {
-                                id: footerTap
-                                anchors.fill: parent
-                                onClicked: {
-                                    if (index) sheet.submitRequested(sheet.urlText)
-                                    else sheet.closeRequested()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        }
+    }
+    Rectangle { width: parent.width; height: 2; anchors.bottom: actions.top; color: Theme.ambiance(Style, "color_1", "#2EA8E6") }
+    Row {
+        id: actions
+        anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+        height: 84 * u
+        LabelButton { width: 220 * u; height: parent.height; text: "Clear"; onClicked: sheet.enterKey("Clear") }
+        LabelButton {
+            width: 300 * u; height: parent.height
+            text: sheet.busy ? "Adding..." : "Add Source"
+            enabled: sheet.daemonOnline && !sheet.busy && sheet.urlText !== ""
+            onClicked: sheet.submitRequested(sheet.urlText)
         }
     }
 }

@@ -104,15 +104,12 @@ cleanup() {
 }
 trap cleanup 0
 trap 'exit 1' HUP INT TERM
-mkdir -p "$DEST/etc" "$DEST/cache/sources" "$DEST/config" "$DEST/packages" "$DEST/backups" \
+mkdir -p "$DEST/etc" "$DEST/config" "$DEST/packages" \
     "$DEST/bin" "$DEST/ui" "$DEST/pages" "$DEST/daemon" "$DEST/system" "$DEST/state"
-chmod 700 "$DEST/cache" "$DEST/config" "$DEST/backups" "$DEST/state"
+chmod 700 "$DEST/config" "$DEST/state"
 if [ -f "$PKG/etc/sources.json" ] && [ ! -e "$DEST/etc/sources.json" ]; then
     cp "$PKG/etc/sources.json" "$DEST/etc/sources.json"
     chmod 644 "$DEST/etc/sources.json"
-fi
-if [ -f "$PKG/repo/index.json" ] && [ ! -e "$DEST/cache/sources/official.json" ]; then
-    cp "$PKG/repo/index.json" "$DEST/cache/sources/official.json"
 fi
 cp "$HERE"/*.sh "$DEST/system/"
 cp -R "$PKG/pages/." "$DEST/pages/"
@@ -132,9 +129,9 @@ for b in curl jq; do
         chmod 755 "$DEST/bin/$b"
     fi
 done
-if [ -f "$PKG/repo/index.json" ] && [ ! -e "$DEST/cache/index.json" ]; then
-    cp "$PKG/repo/index.json" "$DEST/cache/index.json"
-    chmod 644 "$DEST/cache/index.json"
+if [ -f "$PKG/VERSION" ]; then
+    cp "$PKG/VERSION" "$DEST/VERSION"
+    chmod 644 "$DEST/VERSION"
 fi
 printf '%s\n' 44.07.33.32 > "$DEST/firmware"
 [ -e "$DEST/wave" ] || printf '%s\n' 'Wave 4' > "$DEST/wave"

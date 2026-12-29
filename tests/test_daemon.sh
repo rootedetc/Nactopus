@@ -74,9 +74,14 @@ compute_payload_hash() {
 ROOT="$TEST_TMP/root"
 RUN="$TEST_TMP/run"
 FIXTURES="$TEST_TMP/fixtures"
-mkdir -p "$ROOT/bin" "$ROOT/etc" "$ROOT/daemon" "$RUN" "$FIXTURES"
+mkdir -p "$ROOT/bin" "$ROOT/etc" "$ROOT/daemon" "$ROOT/ui" "$RUN" "$FIXTURES"
 
 cp "$REPO_DIR/etc/nactopus.conf" "$ROOT/etc/nactopus.conf"
+cp "$REPO_DIR/VERSION" "$ROOT/VERSION"
+cp "$REPO_DIR/daemon/nactopusd.sh" "$ROOT/daemon/nactopusd.sh"
+cp "$REPO_DIR/daemon/nactopus-pkg.sh" "$ROOT/daemon/nactopus-pkg.sh"
+chmod 755 "$ROOT/daemon/nactopusd.sh" "$ROOT/daemon/nactopus-pkg.sh"
+printf '// old ui\n' > "$ROOT/ui/app.qml"
 
 # Mock curl: maps https://mock.local/<path> to $FIXTURES/<path>
 cat > "$ROOT/bin/curl" <<EOF
@@ -86,6 +91,8 @@ _url=""
 while [ \$# -gt 0 ]; do
     case \$1 in
         -o) _out=\$2; shift 2 ;;
+        --max-filesize|--connect-timeout|--max-time|--proto|--cacert) shift 2 ;;
+        --proto-redir) [ "\$2" = "=https" ] || exit 98; shift 2 ;;
         https://*) _url=\$1; shift ;;
         *) shift ;;
     esac
@@ -111,6 +118,9 @@ export NACTOPUS_FIRMWARE="44.07.33.32"
 export NACTOPUS_HARDWARE="vp2"
 export NACTOPUS_WAVE="Wave 4"
 export NACTOPUS_INDEX_URL="https://mock.local/index.json"
+export NACTOPUS_SELF_UPDATE_URL="https://mock.local/nactopus-release.json"
+export NACTOPUS_BOOT_UPDATE_CHECK=0
+export NACTOPUS_NO_REEXEC=1
 
 # Helper to build a valid package archive and return archive sha256 + payload sha256
 # Usage: build_pkg <out_tgz> <id> <name> <version> <fw> <hw_json> <conflicts_json> <req_reboot> <schema_json> <apply_body> [extra_payload_bytes]
@@ -329,17 +339,19 @@ printf ' ' >> "$catalog"
 assert_fail "reject tampered catalog" pkg sync
 rm "$catalog.sig"
 assert_fail "reject missing signature" pkg sync
-mv "$ROOT/cache/sources/official.json" "$TEST_TMP/trusted"
+mv "$RUN/cache/sources/official.json" "$TEST_TMP/trusted"
 assert_fail "reject missing signature without a prior source cache" pkg sync
-mv "$TEST_TMP/trusted" "$ROOT/cache/sources/official.json"
+mv "$TEST_TMP/trusted" "$RUN/cache/sources/official.json"
 rm "$ROOT/etc/publisher.pub"
-pkg snapshot | jq -e '.rescue.backup_available == false and (.heartbeat_ts | type == "number" and floor == .)
+pkg snapshot | jq -e '.nand_minimal == true and .nactopus_version == "0.2.0" and .rescue.backup_available == false and .rescue.last_backup == "Disabled (minimal NAND)" and (.heartbeat_ts | type == "number" and floor == .)
     and .catalog[0].compatible and .catalog[0].compat_reason == "" and
     (.catalog[] | select(.id=="bad_hw") | .compatible == false and .compat_reason=="Incompatible hardware")' >/dev/null
-ok "initial backup availability, heartbeat and compatibility"
-pkg backup >/dev/null
-pkg snapshot | jq -e '.rescue.backup_available' >/dev/null
-ok "manual backup available"
+ok "minimal NAND flags, version, disabled backup, heartbeat and compatibility"
+_bk_msg=$(pkg backup 2>&1 || :)
+assert_eq "$_bk_msg" "Backups disabled (minimal NAND)." "legacy backup command cleanly rejected"
+[ ! -d "$ROOT/backups" ] || fail_test "\$ROOT/backups must not be created"
+[ ! -d "$ROOT/cache" ] || fail_test "\$ROOT/cache must not be created"
+ok "no backups or cache dirs on NAND"
 
 sh "$PKG_SCRIPT" install demo_pkg >/dev/null
 ok "install demo_pkg succeeded"
@@ -650,8 +662,10 @@ for tick in $(seq 1 40); do
 done
 grep -q partial "$RUN/req" || fail_test "partial request cleared early"
 printf '"action":"create_backup"}' >> "$RUN/req"
-wait_state '.busy==false and .last_request.id=="partial" and .last_request.ok and .rescue.backup_available' "backup IPC"
-ok "one tick tolerance and create_backup"
+wait_state '.busy==false and .last_request.id=="partial" and .last_request.ok==false and .last_request.error=="Backups disabled (minimal NAND)." and .rescue.backup_available==false' "disabled backup IPC"
+ok "one tick tolerance and disabled create_backup"
+[ ! -d "$ROOT/backups" ] || fail_test "create_backup IPC must not create \$ROOT/backups"
+ok "create_backup IPC left NAND clean"
 printf '{"id":"settings","action":"set_config","package":"demo_pkg","values":{"level":85}}' > "$RUN/req"
 wait_state '.busy==false and .last_request.id=="settings" and .last_request.ok' "settings IPC"
 assert_eq "$(jq .level "$ROOT/config/demo_pkg.json")" 85 "set_config IPC"
@@ -717,5 +731,319 @@ for action in source_add source_disable source_enable source_remove; do
     esac
     ok "$action IPC"
 done
+
+echo "=== 6. Rich metadata & media cache tests ==="
+# Stop first daemon before standalone tests so we can verify cleanly
+kill "$DAEMON_PID" 2>/dev/null || :
+wait "$DAEMON_PID" 2>/dev/null || :
+DAEMON_PID=""
+
+build_rich_pkg() {
+    _id=$1 _summary=$2 _changelog=$3 _screenshots=$4 _icon_url=$5 _cat_override=$6
+    _tgz="$FIXTURES/${_id}-1.0.0.tar.gz"
+    _stage="$TEST_TMP/stage-$_id"
+    rm -rf "$_stage"
+    mkdir -p "$_stage/payload"
+    printf '\211PNG\r\n\032\nRICH-%s\n' "$_id" > "$_stage/payload/icon.png"
+    _pl_sha=$(compute_payload_hash "$_stage")
+    jq -n \
+        --arg id "$_id" --arg sha "$_pl_sha" \
+        --argjson sum "$_summary" --argjson cl "$_changelog" \
+        --argjson sc "$_screenshots" --argjson iu "$_icon_url" \
+        '{
+            id:$id, name:"Rich Pkg", author:"Test", description:"Rich desc", version:"1.0.0",
+            category:"utility", icon:"payload/icon.png", firmware:["44.07.33.32"],
+            hardware:[], conflicts:[], sha256:$sha, requires_reboot:false, settings_schema:[],
+            summary:$sum, changelog:$cl, screenshots:$sc, icon_url:$iu
+        }' > "$_stage/manifest.json"
+    for _h in install.sh enable.sh apply.sh disable.sh uninstall.sh; do
+        printf '#!/bin/sh\nexit 0\n' > "$_stage/$_h"
+    done
+    (cd "$_stage" && tar -czf "$_tgz" manifest.json install.sh enable.sh apply.sh disable.sh uninstall.sh payload)
+    _arc_sha=$(sha256_of "$_tgz")
+    jq --arg id "$_id" --arg url "https://mock.local/${_id}-1.0.0.tar.gz" --arg arc "$_arc_sha" --arg pl "$_pl_sha" \
+        --argjson sum "$_summary" --argjson cl "$_changelog" \
+        --argjson sc "$_screenshots" --argjson iu "$_icon_url" \
+        --argjson ov "$_cat_override" '
+        .packages += [({
+            id:$id, name:"Rich Pkg", author:"Test", description:"Rich desc", version:"1.0.0",
+            category:"utility", icon:"payload/icon.png", firmware:["44.07.33.32"],
+            hardware:[], conflicts:[], payload_sha256:$pl, requires_reboot:false,
+            settings_schema:[], example:false, url:$url, sha256:$arc,
+            summary:$sum, changelog:$cl, screenshots:$sc, icon_url:$iu
+        } + $ov)]
+    ' "$FIXTURES/index.json" > "$FIXTURES/index.json.new"
+    mv -f "$FIXTURES/index.json.new" "$FIXTURES/index.json"
+}
+
+build_rich_pkg rich_ok '"Short summary"' '[{"version":"1.0.0","notes":"Initial release"}]' \
+    '["https://mock.local/img/1.png","https://mock.local/img/2.png"]' '"https://mock.local/img/icon.png"' '{}'
+build_rich_pkg rich_str_cl '"Another summary"' '"Plain changelog"' '[]' 'null' '{}'
+build_rich_pkg rich_mismatch '"Summary A"' '"Notes"' '[]' 'null' '{"summary":"Summary B"}'
+build_rich_pkg rich_bad_http '"Summary"' '"Notes"' '["http://mock.local/img/1.png"]' 'null' '{}'
+build_rich_pkg rich_too_many '"Summary"' '"Notes"' '["https://mock.local/img/1.png","https://mock.local/img/2.png","https://mock.local/img/3.png","https://mock.local/img/4.png","https://mock.local/img/5.png"]' 'null' '{}'
+pkg sync >/dev/null
+pkg install rich_ok >/dev/null
+ok "install package with rich metadata (object changelog, screenshots, icon_url)"
+pkg uninstall rich_ok >/dev/null
+pkg install rich_str_cl >/dev/null
+ok "install package with string changelog"
+pkg uninstall rich_str_cl >/dev/null
+assert_fail "reject rich field mismatch between manifest and catalog" pkg install rich_mismatch
+assert_fail "reject non-HTTPS screenshot URL" pkg install rich_bad_http
+assert_fail "reject >4 screenshot URLs" pkg install rich_too_many
+
+# Media cache tests (LRU cap 8, max-size reject, invalid URL reject, clear-media)
+mkdir -p "$FIXTURES/img"
+for _i in 1 2 3 4 5 6 7 8 9 10; do
+    printf '\211PNG\r\n\032\nIMG-%s\n' "$_i" > "$FIXTURES/img/$_i.png"
+done
+dd if=/dev/zero of="$FIXTURES/img/huge.png" bs=1024 count=2050 2>/dev/null
+printf '<html>not a png</html>\n' > "$FIXTURES/img/fake.png"
+assert_fail "reject http:// media URL" pkg fetch-media "http://mock.local/img/1.png"
+assert_fail "reject oversized media >2MB" pkg fetch-media "https://mock.local/img/huge.png"
+assert_fail "reject non-image magic bytes with .png URL" pkg fetch-media "https://mock.local/img/fake.png"
+mkdir -p "$TEST_TMP/no-od"
+printf '#!/bin/sh\nexit 1\n' > "$TEST_TMP/no-od/od"
+chmod +x "$TEST_TMP/no-od/od"
+PATH="$TEST_TMP/no-od:$PATH" pkg fetch-media "https://mock.local/img/1.png" >/dev/null
+pkg snapshot | jq -e '.media_cache["https://mock.local/img/1.png"] | endswith(".png")' >/dev/null
+ok "fetch-media validates PNG with hexdump when od fails"
+pkg fetch-media "https://mock.local/img/2.png" "https://mock.local/img/3.png" "https://mock.local/img/4.png" >/dev/null
+pkg fetch-media "https://mock.local/img/5.png" "https://mock.local/img/6.png" "https://mock.local/img/7.png" "https://mock.local/img/8.png" >/dev/null
+pkg fetch-media "https://mock.local/img/9.png" "https://mock.local/img/10.png" >/dev/null
+_mc_count=$(pkg snapshot | jq '.media_cache | length')
+assert_eq "$_mc_count" "8" "media cache LRU capped at 8 entries"
+pkg snapshot | jq -e '(.media_cache | has("https://mock.local/img/1.png") | not) and (.media_cache | has("https://mock.local/img/2.png") | not) and (.media_cache | has("https://mock.local/img/10.png"))' >/dev/null
+ok "media cache evicted oldest 2 entries"
+_img10_path=$(pkg snapshot | jq -r '.media_cache["https://mock.local/img/10.png"] | sub("^file://";"")')
+[ -f "$_img10_path" ] || fail_test "cached media file missing"
+rm -f "$_img10_path"
+pkg snapshot | jq -e '.media_cache | has("https://mock.local/img/10.png") | not' >/dev/null
+ok "media_cache omits entries whose file was removed"
+pkg clear-media >/dev/null
+assert_eq "$(pkg snapshot | jq '.media_cache | length')" "0" "clear-media empties media_cache"
+
+echo "=== 7. Self-update tests ==="
+build_self_update() {
+    _out=$1 _ver=$2 _extra_mode=${3:-valid}
+    _stage="$TEST_TMP/su-stage-$_extra_mode-$$"
+    rm -rf "$_stage"
+    mkdir -p "$_stage/ui" "$_stage/daemon"
+    printf '%s\n' "$_ver" > "$_stage/VERSION"
+    printf '// updated ui %s\n' "$_ver" > "$_stage/ui/app.qml"
+    printf '// new screen %s\n' "$_ver" > "$_stage/ui/new.qml"
+    if [ "$_extra_mode" = bad_syntax ]; then
+        printf '#!/bin/sh\nif then fi\n' > "$_stage/daemon/nactopusd.sh"
+    else
+        cp "$REPO_DIR/daemon/nactopusd.sh" "$_stage/daemon/nactopusd.sh"
+    fi
+    cp "$REPO_DIR/daemon/nactopus-pkg.sh" "$_stage/daemon/nactopus-pkg.sh"
+    case $_extra_mode in
+        system) mkdir -p "$_stage/system"; echo bad > "$_stage/system/evil.sh"; _entries="VERSION ui daemon system" ;;
+        pages) mkdir -p "$_stage/pages"; echo bad > "$_stage/pages/evil.html"; _entries="VERSION ui daemon pages" ;;
+        sources) mkdir -p "$_stage/etc"; echo '{}' > "$_stage/etc/sources.json"; _entries="VERSION ui daemon etc" ;;
+        conf) mkdir -p "$_stage/etc"; echo 'X=1' > "$_stage/etc/nactopus.conf"; _entries="VERSION ui daemon etc" ;;
+        packages) mkdir -p "$_stage/packages"; echo bad > "$_stage/packages/x"; _entries="VERSION ui daemon packages" ;;
+        symlink) ln -s /etc/passwd "$_stage/ui/link.qml"; _entries="VERSION ui daemon" ;;
+        wrong_ver) printf '9.9.9\n' > "$_stage/VERSION"; _entries="VERSION ui daemon" ;;
+        traversal)
+            python3 - "$_out" "$_stage" <<'PY'
+import sys, tarfile, os
+out, stage = sys.argv[1], sys.argv[2]
+with tarfile.open(out, "w:gz") as tf:
+    tf.add(os.path.join(stage, "VERSION"), arcname="VERSION")
+    tf.add(os.path.join(stage, "ui/app.qml"), arcname="../escape.txt")
+PY
+            rm -rf "$_stage"
+            sha256_of "$_out"
+            return 0 ;;
+        *) _entries="VERSION ui daemon" ;;
+    esac
+    (cd "$_stage" && tar -czf "$_out" $_entries)
+    rm -rf "$_stage"
+    sha256_of "$_out"
+}
+
+write_su_manifest() {
+    _ver=$1 _fw=$2 _url=$3 _sha=$4 _cl=${5:-Release notes}
+    jq -n --arg v "$_ver" --arg fw "$_fw" --arg u "$_url" --arg s "$_sha" --arg cl "$_cl" '{
+        schema_version: 1,
+        version: $v,
+        firmware: [$fw],
+        url: $u,
+        sha256: $s,
+        changelog: $cl,
+        requires_reboot: false
+    }' > "$FIXTURES/nactopus-release.json"
+}
+
+SU_SHA=$(build_self_update "$FIXTURES/su-0.3.0.tar.gz" "0.3.0" valid)
+write_su_manifest "0.3.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA" "Bug fixes"
+
+# Optional signature verification
+openssl rsa -in "$TEST_TMP/key" -pubout -out "$ROOT/etc/self-update.pub" 2>/dev/null
+assert_fail "check-self-update rejects missing signature when key configured" pkg check-self-update
+openssl dgst -sha256 -sign "$TEST_TMP/key" -out "$FIXTURES/nactopus-release.json.sig" "$FIXTURES/nactopus-release.json"
+pkg check-self-update | jq -e '.available == true and .version == "0.3.0" and .current_version == "0.2.0" and .checked == true' >/dev/null
+ok "check-self-update accepts valid signed manifest"
+printf ' ' >> "$FIXTURES/nactopus-release.json"
+assert_fail "check-self-update rejects tampered signed manifest" pkg check-self-update
+write_su_manifest "0.3.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA" "Bug fixes"
+openssl dgst -sha256 -sign "$TEST_TMP/key" -out "$FIXTURES/nactopus-release.json.sig" "$FIXTURES/nactopus-release.json"
+rm -f "$ROOT/etc/self-update.pub" "$FIXTURES/nactopus-release.json.sig"
+
+# Rejection tests
+for _kind in system pages sources conf packages symlink traversal wrong_ver bad_syntax; do
+    _bsha=$(build_self_update "$FIXTURES/su-bad-${_kind}.tar.gz" "0.3.0" "$_kind")
+    write_su_manifest "0.3.0" "44.07.33.32" "https://mock.local/su-bad-${_kind}.tar.gz" "$_bsha"
+    assert_fail "self-update rejects $_kind" pkg self-update
+done
+
+# Reject lower/equal version, wrong firmware, bad SHA-256
+write_su_manifest "0.2.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA"
+assert_fail "self-update rejects equal version" pkg self-update
+write_su_manifest "0.1.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA"
+assert_fail "self-update rejects lower version" pkg self-update
+write_su_manifest "0.3.0" "99.99.99.99" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA"
+assert_fail "check-self-update rejects wrong firmware" pkg check-self-update
+assert_fail "self-update rejects wrong firmware" pkg self-update
+write_su_manifest "0.3.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+assert_fail "self-update rejects bad archive SHA-256" pkg self-update
+
+# Rollback on mid-swap failure (make target ui/new.qml a directory so swap fails after VERSION/ui/app.qml)
+write_su_manifest "0.3.0" "44.07.33.32" "https://mock.local/su-0.3.0.tar.gz" "$SU_SHA" "Bug fixes"
+mkdir -p "$ROOT/ui/new.qml"
+assert_fail "self-update rolls back on mid-swap failure" pkg self-update
+rmdir "$ROOT/ui/new.qml"
+assert_eq "$(cat "$ROOT/VERSION")" "0.2.0" "self-update rollback restored VERSION"
+assert_eq "$(cat "$ROOT/ui/app.qml")" "// old ui" "self-update rollback restored ui/app.qml"
+[ -z "$(ls -A "$RUN/stage" 2>/dev/null || true)" ] || fail_test "RAM stage dir not clean after self-update rollback"
+ok "self-update rollback left zero staging leftovers"
+
+# Valid self-update apply
+pkg self-update | jq -e '.ok == true and .applied_version == "0.3.0"' >/dev/null
+assert_eq "$(cat "$ROOT/VERSION")" "0.3.0" "self-update wrote new VERSION"
+assert_eq "$(cat "$ROOT/ui/app.qml")" "// updated ui 0.3.0" "self-update updated ui/app.qml"
+assert_eq "$(cat "$ROOT/ui/new.qml")" "// new screen 0.3.0" "self-update added ui/new.qml"
+assert_eq "$(stat -f '%Lp' "$ROOT/daemon/nactopusd.sh" 2>/dev/null || stat -c '%a' "$ROOT/daemon/nactopusd.sh")" "755" "self-update preserved 0755 on daemon script"
+assert_eq "$(stat -f '%Lp' "$ROOT/ui/app.qml" 2>/dev/null || stat -c '%a' "$ROOT/ui/app.qml")" "644" "self-update preserved 0644 on UI file"
+[ -z "$(ls -A "$RUN/stage" 2>/dev/null || true)" ] || fail_test "RAM stage dir not clean after self-update success"
+ok "self-update succeeded with zero staging leftovers"
+
+# Reset VERSION back to 0.2.0 for daemon queue / boot-check / update_all tests
+printf '0.2.0\n' > "$ROOT/VERSION"
+rm -f "$RUN/self-update.json" "$RUN/boot-update-checked" "$RUN/update-prompt-dismissed"
+
+echo "=== 8. Async queue, progress, update_all, boot check & non-blocking media IPC ==="
+# Restore NACTOPUS_HARDWARE="vp2" (Section 4 unset it to test conf fallback to test_tag)
+export NACTOPUS_HARDWARE="vp2"
+# Prepare index with demo_pkg 1.0.0 and conflict_pkg (unused), then update demo_pkg to 1.1.0 later
+write_index "1.0.0" "https://mock.local/demo_pkg-1.0.0.tar.gz" "$ARC_V1" "$PL_V1" "$SCHEMA_V1"
+pkg uninstall demo_pkg >/dev/null 2>&1 || :
+pkg uninstall good_pkg >/dev/null 2>&1 || :
+pkg uninstall big_pkg >/dev/null 2>&1 || :
+pkg sync >/dev/null
+
+# Start daemon with auto boot update check delay = 1s
+MOCK_CURL_DELAY=2 NACTOPUS_BOOT_UPDATE_CHECK=1 NACTOPUS_BOOT_CHECK_DELAY=1 NACTOPUS_NO_REEXEC=1 \
+    sh "$DAEMON_SCRIPT" >"$TEST_TMP/daemon2.out" 2>"$TEST_TMP/daemon2.err" &
+DAEMON_PID=$!
+wait_state '.daemon_alive == true' "second daemon startup"
+# Wait for auto boot check to complete
+for _t in $(seq 1 25); do
+    [ -e "$RUN/boot-update-checked" ] && jq -e '.update_prompt.checked_this_boot == true and .self_update.available == true and .update_prompt.pending == true' "$state" >/dev/null && break
+    sleep 1
+done
+jq -e '.update_prompt.checked_this_boot == true and .update_prompt.self_update.available == true and .update_prompt.pending == true and .update_prompt.total_count == 1' "$state" >/dev/null
+ok "auto boot update check populated self_update and update_prompt"
+
+# Dismiss prompt
+printf '{"id":"dis-1","action":"dismiss_update_prompt"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "dis-1" and .update_prompt.dismissed == true and .update_prompt.pending == false' "dismiss_update_prompt IPC"
+ok "dismiss_update_prompt cleared pending flag"
+
+# Enqueue multiple jobs quickly while first runs; verify last_ack_id, queue, dedup, queue_cancel, non-blocking fetch_media
+printf '{"id":"q-1","action":"enqueue","job_action":"install","package":"demo_pkg"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "q-1"' "enqueue q-1 acked"
+printf '{"id":"q-dup","action":"enqueue","job_action":"install","package":"demo_pkg"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "q-dup"' "enqueue duplicate acked"
+printf '{"id":"q-2","action":"enqueue","job_action":"install","package":"hung_pkg"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "q-2"' "enqueue q-2 acked"
+printf '{"id":"q-3","action":"enqueue","job_action":"install","package":"big_pkg"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "q-3"' "enqueue q-3 acked"
+# Cancel q-3 by job_id
+printf '{"id":"q-cancel-1","action":"queue_cancel","job_id":"q-3"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "q-cancel-1" and ([.queue[] | select(.id == "q-3")] | length == 0)' "queue_cancel by job_id"
+ok "enqueue dedup and queue_cancel by job_id"
+
+# Non-blocking fetch_media while jobs execute (including coalesced concurrent request)
+printf '{"id":"fm-ipc","action":"fetch_media","urls":["https://mock.local/img/1.png"]}\n' > "$RUN/req"
+wait_state '.last_ack_id == "fm-ipc"' "fetch_media IPC acked immediately"
+printf '{"id":"fm-ipc-2","action":"fetch_media","urls":["https://mock.local/img/2.png"]}\n' > "$RUN/req"
+wait_state '.last_ack_id == "fm-ipc-2" and .last_request.ok == true' "coalesced fetch_media acked without error"
+for _t in $(seq 1 20); do
+    jq -e '(.media_cache | has("https://mock.local/img/1.png")) and (.media_cache | has("https://mock.local/img/2.png"))' "$state" >/dev/null && break
+    sleep 1
+done
+jq -e '(.media_cache | has("https://mock.local/img/1.png")) and (.media_cache | has("https://mock.local/img/2.png"))' "$state" >/dev/null
+ok "non-blocking fetch_media IPC coalesced and populated media_cache"
+
+# Wait for queued installs (demo_pkg + hung_pkg) to finish
+for _t in $(seq 1 30); do
+    jq -e '.busy == false and (.queue | length == 0) and any(.installed[]; .id == "demo_pkg") and any(.installed[]; .id == "hung_pkg")' "$state" >/dev/null && break
+    sleep 1
+done
+if ! jq -e '.busy == false and (.queue | length == 0) and any(.installed[]; .id == "demo_pkg") and any(.installed[]; .id == "hung_pkg") and (any(.installed[]; .id == "big_pkg") | not)' "$state" >/dev/null; then
+    jq '{busy,active_job,queue,last_ack_id,last_request,last_status,installed:[.installed[].id]}' "$state" >&2
+    cat "$TEST_TMP/daemon2.err" >&2 || :
+    fail_test "async queue did not finish demo_pkg and hung_pkg"
+fi
+ok "async queue processed demo_pkg and hung_pkg sequentially and skipped cancelled big_pkg"
+
+# Test queue_cancel clear-all on queued jobs while busy
+printf '{"id":"slow-sync","action":"sync"}\n' > "$RUN/req"
+for _t in $(seq 1 30); do
+    jq -e '.busy == true' "$state" >/dev/null && break
+    sleep 0.1
+done
+printf '{"id":"busy-direct","action":"status"}\n' > "$RUN/req"
+wait_state '.last_ack_id == "busy-direct" and .last_request.ok == false and .last_request.error == "Another operation is in progress."' "direct action rejected while busy"
+ok "direct action returns busy error without blocking"
+wait_state '.busy == false' "wait after slow-sync"
+
+# Test update_all: demo_pkg 1.0.0 -> 1.1.0 + self_update 0.2.0 -> 0.3.0 (self_update LAST)
+write_index "1.1.0" "https://mock.local/demo_pkg-1.1.0.tar.gz" "$ARC_V2" "$PL_V2" "$SCHEMA_V2"
+rm -f "$RUN/update-prompt-dismissed"
+printf '{"id":"bcu-1","action":"boot_check_updates"}\n' > "$RUN/req"
+for _t in $(seq 1 25); do
+    jq -e '.busy == false and .last_request.id == "bcu-1" and .last_request.ok == true and .update_prompt.pending == true and .update_prompt.total_count == 2' "$state" >/dev/null && break
+    sleep 1
+done
+if ! jq -e '.busy == false and .last_request.id == "bcu-1" and .last_request.ok == true and .update_prompt.pending == true and .update_prompt.total_count == 2' "$state" >/dev/null; then
+    jq '{busy,active_job,queue,last_ack_id,last_request,last_status,self_update,update_prompt}' "$state" >&2
+    fail_test "boot_check_updates IPC failed"
+fi
+ok "boot_check_updates detected 1 package update + 1 self_update"
+
+printf '{"id":"ua-1","action":"update_all","include_self":true}\n' > "$RUN/req"
+wait_state '.last_ack_id == "ua-1" and .update_prompt.dismissed == true and .update_prompt.pending == false' "update_all acked and dismissed prompt"
+for _t in $(seq 1 30); do
+    jq -e '.busy == false and (.queue | length == 0) and (any(.installed[]; .id == "demo_pkg" and .version == "1.1.0")) and .nactopus_version == "0.3.0"' "$state" >/dev/null && break
+    sleep 1
+done
+if ! jq -e '.busy == false and (.queue | length == 0) and (any(.installed[]; .id == "demo_pkg" and .version == "1.1.0")) and .nactopus_version == "0.3.0" and .self_update.applied_version == "0.3.0"' "$state" >/dev/null; then
+    jq '{busy,active_job,queue,last_ack_id,last_request,last_status,nactopus_version,self_update,installed:[.installed[]|{id,version}]}' "$state" >&2
+    fail_test "update_all did not complete"
+fi
+ok "update_all updated demo_pkg to 1.1.0 and applied self_update 0.3.0 last"
+
+# Final minimal NAND audit
+[ ! -d "$ROOT/backups" ] || fail_test "NAND audit: \$ROOT/backups exists"
+[ ! -d "$ROOT/cache" ] || fail_test "NAND audit: \$ROOT/cache exists"
+_nand_logs=$(find "$ROOT" -name '*.log' 2>/dev/null || true)
+[ -z "$_nand_logs" ] || fail_test "NAND audit: found log files under \$ROOT: $_nand_logs"
+[ -f "$RUN/sources-status.json" ] && [ -f "$RUN/cache/index.json" ] || fail_test "NAND audit: missing RAM caches under \$RUN"
+ok "final minimal NAND audit passed (no backups, cache, or .log under \$ROOT)"
 
 printf '\nALL TESTS PASSED (%d assertions)\n' "$PASS"

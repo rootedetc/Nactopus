@@ -58,6 +58,61 @@ def _nonempty_str(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def _is_valid_https_url(value):
+    if not isinstance(value, str):
+        return False
+    if not value.startswith("https://") or len(value) <= 8:
+        return False
+    if value[8] in ("/", "?", "#"):
+        return False
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7f for ch in value):
+        return False
+    return True
+
+
+def _validate_optional_metadata(manifest):
+    if "summary" in manifest:
+        if not _nonempty_str(manifest["summary"]):
+            _fail("manifest summary must be a nonempty string")
+
+    if "changelog" in manifest:
+        changelog = manifest["changelog"]
+        if isinstance(changelog, str):
+            if not _nonempty_str(changelog):
+                _fail("manifest changelog must be a nonempty string")
+        elif isinstance(changelog, list):
+            if not changelog:
+                _fail("manifest changelog array must not be empty")
+            all_strings = all(_nonempty_str(item) for item in changelog)
+            all_objects = all(
+                isinstance(item, dict)
+                and _nonempty_str(item.get("version"))
+                and _nonempty_str(item.get("notes"))
+                for item in changelog
+            )
+            if not (all_strings or all_objects):
+                _fail(
+                    "manifest changelog array must contain nonempty strings or "
+                    "{version, notes} objects with nonempty strings"
+                )
+        else:
+            _fail("manifest changelog must be a nonempty string or an array")
+
+    if "screenshots" in manifest:
+        shots = manifest["screenshots"]
+        if not isinstance(shots, list):
+            _fail("manifest screenshots must be an array")
+        if len(shots) > 4:
+            _fail("manifest screenshots must contain at most 4 URLs")
+        for shot in shots:
+            if not _is_valid_https_url(shot):
+                _fail(f"manifest screenshots entry {shot!r} must be a valid https:// URL")
+
+    if "icon_url" in manifest:
+        if not _is_valid_https_url(manifest["icon_url"]):
+            _fail(f"manifest icon_url {manifest['icon_url']!r} must be a valid https:// URL")
+
+
 def _check_str_list(value, field, allow_empty):
     if not isinstance(value, list):
         _fail(f"manifest {field} must be an array")
@@ -179,6 +234,7 @@ def validate_manifest(manifest, pkg_dir):
         _fail("manifest sha256 must be 64 lowercase hex characters "
               "(it is recomputed from payload/ when packing)")
     validate_settings_schema(manifest["settings_schema"])
+    _validate_optional_metadata(manifest)
     return manifest
 
 

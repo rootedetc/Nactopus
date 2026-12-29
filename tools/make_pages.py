@@ -2,9 +2,9 @@
    make_pages.py inspect STOCK-FOLDER           - checks stock MD5 and tests connectivity/vehicle/tab placements.
 
   INTERNET_0006SkinLogic.qml   Applications page: one more tile or tab, "Nactopus", and the Loader its app is shown in.
-                               TILE says where: connectivity = last tile of Connectivity (default),
+                               TILE says where: connectivity = last tile of Connectivity,
                                vehicle = last tile of Vehicle Apps,
-                               tab = dedicated "Nactopus" tab in a UiKit TabView.
+                               tab = dedicated "Nactopus" tab in a UiKit TabView (default).
 
 Only lines are added, nothing of Peugeot's is changed or removed. Any other stock file than the one of firmware 44.07.33.32 is
 refused (checksum). The project itself holds no Peugeot file: the page is made on the PC from the file of the same NAC.
@@ -59,11 +59,33 @@ LOADER_SNIPPET = '''
             ignoreUnknownSignals: true
             onCloseRequested: nactopusLoader.active = false
         }
+        // NACTOPUS 2b: fault-isolated background update prompt notifier
+        Loader {
+            id: nactopusPromptLoader
+            anchors.fill: parent
+            asynchronous: true
+            active: !nactopusLoader.active
+            source: "file:///opt/nactopus/ui/UpdateNotifier.qml"
+            onStatusChanged: if (status === Loader.Error) {
+                active = false
+            }
+        }
+        Connections {
+            target: nactopusPromptLoader.item
+            ignoreUnknownSignals: true
+            onOpenStoreRequested: nactopusLoader.active = true
+        }
         Connections {
             target: screenManager
             ignoreUnknownSignals: true
-            onSgnShowing: if (nactopusLoader.item) nactopusLoader.item.shown = true
-            onSgnHiding: if (nactopusLoader.item) nactopusLoader.item.shown = false
+            onSgnShowing: {
+                if (nactopusLoader.item) nactopusLoader.item.shown = true
+                if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = true
+            }
+            onSgnHiding: {
+                if (nactopusLoader.item) nactopusLoader.item.shown = false
+                if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = false
+            }
         }
 '''
 
@@ -182,7 +204,7 @@ def _add_tab_entry(text):
     inner2 = inner + '    '
     inner3 = inner2 + '    '
     snippet = (
-        f'{indent}// NACTOPUS 1 of 2: own tab\n'
+        f'{indent}// NACTOPUS 1 of 2: own tab (directly embedded)\n'
         f'{indent}{comma_prefix}Tab {{\n'
         f'{inner}name: "Nactopus"\n'
         f'{inner}showTabButton: true\n'
@@ -190,11 +212,23 @@ def _add_tab_entry(text):
         f'{inner}asynchronousLoading: false\n'
         f'{inner}enableTransitions: false\n'
         f'{inner}contentComponent: Item {{\n'
-        f'{inner2}TwoToneButton {{\n'
-        f'{inner3}anchors.centerIn: parent\n'
-        f'{inner3}directSource: "file:///opt/nactopus/ui/icons/nactopus"\n'
-        f'{inner3}text: "Nactopus"\n'
-        f'{inner3}onClicked: nactopusLoader.active = true\n'
+        f'{inner2}Loader {{\n'
+        f'{inner3}id: nactopusTabLoader\n'
+        f'{inner3}anchors.fill: parent\n'
+        f'{inner3}source: "file:///opt/nactopus/ui/NactopusApp.qml"\n'
+        f'{inner3}onLoaded: if (item) item.embedded = true\n'
+        f'{inner3}onStatusChanged: if (status === Loader.Error) {{\n'
+        f'{inner3}    active = false\n'
+        f'{inner3}    var note = new XMLHttpRequest()\n'
+        f'{inner3}    note.open("PUT", "file:///tmp/nactopus/broken")\n'
+        f'{inner3}    note.send("NactopusApp.qml")\n'
+        f'{inner3}}}\n'
+        f'{inner2}}}\n'
+        f'{inner2}Connections {{\n'
+        f'{inner3}target: screenManager\n'
+        f'{inner3}ignoreUnknownSignals: true\n'
+        f'{inner3}onSgnShowing: if (nactopusTabLoader.item) nactopusTabLoader.item.shown = true\n'
+        f'{inner3}onSgnHiding: if (nactopusTabLoader.item) nactopusTabLoader.item.shown = false\n'
         f'{inner2}}}\n'
         f'{inner}}}\n'
         f'{indent}}}\n'
@@ -292,10 +326,10 @@ def format_inspect_report(name, data, expected_md5):
     return md5_ok, info, '\n'.join(lines)
 
 
-def make(old, tile='connectivity'):
+def make(old, tile='tab'):
     """old = {file name: bytes of the NAC's own page}. Returns ({file name: bytes}, text of pages.txt, [what was added])."""
     made, lines, said = {}, [], []
-    tile = tile or 'connectivity'
+    tile = tile or 'tab'
     if tile not in VALID_TILES:
         raise SystemExit(f'tile={tile}: it can be connectivity, vehicle, or tab, nothing written')
     for md5, place, change, program, unit in PAGES:
@@ -339,7 +373,7 @@ if __name__ == '__main__':
             '       make_pages.py inspect STOCK-FOLDER'
         )
     stock, out = Path(sys.argv[1]), Path(sys.argv[2])
-    tile = (sys.argv[3:4] or ['connectivity'])[0]
+    tile = (sys.argv[3:4] or ['tab'])[0]
     old = {}
     for _, place, *_ in PAGES:
         name, data = _load_stock_bytes(stock, place)

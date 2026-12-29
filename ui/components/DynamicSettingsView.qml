@@ -52,130 +52,85 @@ Item {
         feedback = ""
     }
 
-    // Native NAC background
-    Rectangle { anchors.fill: parent; color: Theme.ambiance(Style, "global_content_background_color", Theme.colors.bgBase) }
+    Rectangle { anchors.fill: parent; color: Theme.ambiance(Style, "global_content_background_color", "#000000") }
     Image { anchors.fill: parent; source: Theme.ambiance(Style, "secondaryScreenBackgroundImageSource", "") }
-    MouseArea { anchors.fill: parent }
+    MouseArea { anchors.fill: parent }            // touches do not reach the page below
 
-    // Header matching NAC Page.qml
     Item {
         id: header
         anchors { top: parent.top; left: parent.left; right: parent.right }
-        height: Theme.ambiance(Style, "fcb_header_height", Theme.px(88, view.u))
+        height: Theme.ambiance(Style, "fcb_header_height", Theme.px(88, u))
 
         BackButton {
-            id: backBtn
+            id: arrow
             width: ScreenInfo.dpiPx(80)
             height: parent.height
             onClicked: view.backRequested()
-            VerticalSeparator { anchors.right: parent.right; visible: !backBtn.pressed }
+            VerticalSeparator { anchors.right: parent.right; visible: !arrow.pressed }
         }
-
         Label {
-            anchors { left: backBtn.right; leftMargin: Theme.px(20, view.u); right: saveBtn.left; rightMargin: Theme.px(16, view.u); verticalCenter: parent.verticalCenter }
-            text: view.pkg ? ((view.pkg.name || view.pkg.id) + " \u2014 Settings") : "Settings"
-            color: Theme.ambiance(Style, "global_header_font_color", Theme.colors.textPrimary)
-            font.pixelSize: Theme.ambiance(Style, "global_header_font_size", Theme.px(Theme.typography.h2, view.u))
+            anchors { left: arrow.right; leftMargin: Theme.ambiance(Style, "global_margin_4", 24); right: noteLabel.left; verticalCenter: parent.verticalCenter }
+            color: Theme.ambiance(Style, "global_header_font_color", "#FFFFFF")
+            font.capitalization: Theme.ambiance(Style, "global_header_font_capitalize", Font.MixedCase)
+            font.family: Theme.ambiance(Style, "global_header_font_family", "Peugeot")
+            font.pixelSize: Theme.ambiance(Style, "global_header_font_size", 34 * u)
             font.weight: Font.Light
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
+            text: view.pkg ? (view.pkg.name || view.pkg.id) : ""
         }
-
-        // Save button
-        Rectangle {
-            id: saveBtn
-            anchors { right: parent.right; rightMargin: Theme.px(24, view.u); verticalCenter: parent.verticalCenter }
-            width: Theme.px(150, view.u)
-            height: Theme.px(56, view.u)
-            radius: Theme.px(Theme.spacing.buttonRadius, view.u)
-            color: !view.dirty || view.busy
-                   ? Theme.colors.bgSurfaceElevated
-                   : (saveMouse.pressed ? Theme.colors.accentPressed : Theme.colors.accent)
-            border.width: 1
-            border.color: view.dirty ? Theme.colors.accent : Theme.colors.borderSubtle
-
-            Label {
-                anchors.centerIn: parent
-                text: !view.daemonOnline ? "Offline" : (view.busy ? "Saving..." : "Apply")
-                color: view.dirty && !view.busy ? Theme.colors.bgBase : Theme.colors.textMuted
-                font.pixelSize: Theme.px(Theme.typography.body, view.u)
-                font.weight: Font.Bold
-            }
-            MouseArea {
-                id: saveMouse
-                anchors.fill: parent
-                enabled: view.dirty && !view.busy
-                onClicked: view.saveRequested(view.pkg.id, view.draftValues, view.draftRevision)
-            }
+        LabelButton {
+            id: noteLabel
+            anchors.right: parent.right
+            width: 220 * u; height: parent.height
+            text: !view.daemonOnline ? "Offline" : view.busy ? "Saving..." : "Apply"
+            enabled: view.dirty && !view.busy && view.daemonOnline
+            onClicked: view.saveRequested(view.pkg.id, view.draftValues, view.draftRevision)
         }
-
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             height: Theme.ambiance(Style, "global_header_bottom_line_height", 2)
-            color: Theme.ambiance(Style, "global_header_bottom_line_color", Theme.colors.borderSubtle)
+            color: Theme.ambiance(Style, "global_header_bottom_line_color", "#2EA8E6")
         }
     }
-
-    // Dynamic schema list
+    NacText {
+        id: message
+        anchors.top: header.bottom
+        width: parent.width; height: text ? 52 * u : 0
+        text: view.feedback
+        color: Theme.ambiance(Style, "color_orange", "#F59E0B")
+    }
     Quick.ListView {
         id: schemaList
-        anchors {
-            top: header.bottom
-            topMargin: Theme.px(10, view.u)
-            left: parent.left
-            leftMargin: Theme.px(28, view.u)
-            right: parent.right
-            rightMargin: Theme.px(28, view.u)
-            bottom: statusFooter.top
-        }
+        anchors { top: message.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 24 * u; rightMargin: bar.needed ? bar.width : 24 * u }
         clip: true
         boundsBehavior: Quick.Flickable.StopAtBounds
-        model: (view.pkg && view.pkg.settings_schema) ? view.pkg.settings_schema : []
-
+        model: view.pkg ? view.pkg.settings_schema || [] : []
         delegate: Item {
             id: rowItem
-            width: schemaList.width
-            height: Theme.px(Theme.spacing.rowHeight, view.u)
-
-            readonly property var field: modelData
-            readonly property string fType: (field.type || "toggle").toLowerCase()
-            readonly property var currentVal: view.draftValues[field.key]
-
-            // Label & description on the left
-            Column {
-                anchors { left: parent.left; right: controlHost.left; rightMargin: Theme.px(20, view.u); verticalCenter: parent.verticalCenter }
-                spacing: Theme.px(4, view.u)
-
-                Label {
-                    width: parent.width
-                    text: rowItem.field.label || rowItem.field.key
-                    color: Theme.colors.textPrimary
-                    font.pixelSize: Theme.px(Theme.typography.h3, view.u)
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                }
-
-                Label {
-                    visible: !!rowItem.field.description
-                    width: parent.width
-                    text: rowItem.field.description || ""
-                    color: Theme.colors.textSecondary
-                    font.pixelSize: Theme.px(Theme.typography.caption, view.u)
-                    elide: Text.ElideRight
-                    maximumLineCount: 1
-                }
+            width: schemaList.width; height: 108 * u
+            property var field: modelData
+            property string fType: (field.type || "toggle").toLowerCase()
+            property var currentVal: view.draftValues[field.key]
+            property var options: field.options || []
+            property var labels: {
+                var out = []
+                for (var i = 0; i < options.length; i++) out.push(String(options[i].label !== undefined ? options[i].label : options[i]))
+                return out
             }
-
-            // Right-aligned dynamic control
+            function optionValue(i) {
+                return options[i].value !== undefined ? options[i].value : options[i]
+            }
+            Column {
+                anchors { left: parent.left; right: controlHost.left; verticalCenter: parent.verticalCenter }
+                NacText { width: parent.width; size: 34 * u; text: rowItem.field.label || rowItem.field.key }
+                NacText { width: parent.width; size: 24 * u; color: Theme.ambiance(Style, "color_info", "#A8B5C2"); text: rowItem.field.description || "" }
+            }
             Item {
                 id: controlHost
-                anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                width: rowItem.fType === "slider" || rowItem.fType === "range"
-                       ? Theme.px(480, view.u)
-                       : (rowItem.fType === "select" || rowItem.fType === "choice" ? Theme.px(420, view.u) : Theme.px(140, view.u))
-                height: parent.height
-
-                // 1) TOGGLE / BOOL
+                anchors.right: parent.right
+                width: parent.width * 0.55; height: parent.height
                 ToggleSwitch {
                     visible: rowItem.fType === "toggle" || rowItem.fType === "bool"
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
@@ -184,27 +139,17 @@ Item {
                     checked: !!rowItem.currentVal
                     onClicked: view.setValue(rowItem.field.key, !rowItem.currentVal)
                 }
-
-                // 2) SLIDER / RANGE
                 Row {
                     visible: rowItem.fType === "slider" || rowItem.fType === "range"
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    spacing: Theme.px(14, view.u)
-
-                    Label {
+                    NacText {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.px(100, view.u)
-                        horizontalAlignment: Text.AlignRight
-                        text: (rowItem.currentVal !== undefined ? rowItem.currentVal : (rowItem.field.min || 0))
-                              + (rowItem.field.unit ? " " + rowItem.field.unit : "")
-                        color: Theme.colors.accent
-                        font.pixelSize: Theme.px(Theme.typography.h3, view.u)
-                        font.weight: Font.DemiBold
+                        width: controlHost.width * 0.28
+                        text: String(rowItem.currentVal) + " " + (rowItem.field.unit || "")
                     }
-
                     Slider {
                         enabled: !view.busy
-                        width: Theme.px(350, view.u)
+                        width: controlHost.width * 0.72
                         anchors.verticalCenter: parent.verticalCenter
                         minimum: rowItem.field.min !== undefined ? rowItem.field.min : 0
                         maximum: rowItem.field.max !== undefined ? rowItem.field.max : 100
@@ -219,80 +164,37 @@ Item {
                     }
                 }
 
-                // 3) SELECT / CHOICE (native NAC segmented bar)
                 Quick.Flickable {
                     visible: rowItem.fType === "select" || rowItem.fType === "choice"
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
-                    height: Theme.px(68, view.u)
-                    contentWidth: optRow.implicitWidth
-                    contentHeight: height
+                    anchors.fill: parent
                     clip: true
-                    flickableDirection: Quick.Flickable.HorizontalFlick
-                    Row {
-                        id: optRow
-                        spacing: Theme.px(4, view.u)
-
-                        Repeater {
-                            model: (rowItem.field.options && rowItem.field.options.length) ? rowItem.field.options : []
-                            Item {
-                                property bool selected: String(rowItem.currentVal) === String(modelData.value !== undefined ? modelData.value : modelData)
-                                property string optLabel: modelData.label !== undefined ? modelData.label : String(modelData)
-                                property var optValue: modelData.value !== undefined ? modelData.value : modelData
-
-                                width: Math.max(Theme.px(100, view.u), optLbl.implicitWidth + Theme.px(28, view.u))
-                                height: Theme.px(68, view.u)
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Theme.px(6, view.u)
-                                    color: optTouch.pressed ? Theme.colors.bgSurfacePressed : (selected ? Theme.colors.accentSoft : Theme.colors.bgSurface)
-                                }
-                                Label {
-                                    id: optLbl
-                                    anchors { horizontalCenter: parent.horizontalCenter; verticalCenter: parent.verticalCenter; verticalCenterOffset: -Theme.px(4, view.u) }
-                                    text: optLabel
-                                    color: selected ? Theme.colors.textPrimary : Theme.colors.textSecondary
-                                    font.pixelSize: Theme.px(Theme.typography.caption, view.u)
-                                    font.weight: selected ? Font.Bold : Font.Normal
-                                }
-                                Rectangle {
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                    height: selected ? Theme.px(6, view.u) : Theme.px(2, view.u)
-                                    color: selected ? Theme.colors.accent : Theme.colors.borderSubtle
-                                }
-                                MouseArea {
-                                    id: optTouch
-                                    anchors.fill: parent
-                                    enabled: !view.busy
-                                    onClicked: view.setValue(rowItem.field.key, optValue)
-                                }
-                            }
+                    contentWidth: choices.width
+                    contentHeight: height
+                    boundsBehavior: Quick.Flickable.StopAtBounds
+                    NacChoice {
+                        id: choices
+                        anchors.verticalCenter: parent.verticalCenter
+                        u: view.u
+                        enabled: !view.busy
+                        names: rowItem.labels
+                        wide: controlHost.width / Math.max(1, Math.min(4, names.length))
+                        chosen: {
+                            for (var i = 0; i < names.length; i++)
+                                if (String(rowItem.optionValue(i)) === String(rowItem.currentVal)) return i
+                            return -1
                         }
+                        onPicked: view.setValue(rowItem.field.key, rowItem.optionValue(number))
                     }
                 }
             }
-
-            // Bottom hairline
-            Rectangle {
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                height: Math.max(1, ScreenInfo.dpiPx(1))
-                color: Theme.ambiance(Style, "color_3", Theme.colors.divider)
-            }
+            Rectangle { width: parent.width; height: 1; anchors.bottom: parent.bottom; color: Theme.ambiance(Style, "color_3", "#334155") }
         }
     }
-
-    // Footer status bar
-    Item {
-        id: statusFooter
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: Theme.px(52, view.u)
-
-        Label {
-            anchors { left: parent.left; leftMargin: Theme.px(28, view.u); verticalCenter: parent.verticalCenter }
-            text: view.feedback !== "" ? view.feedback : (view.dirty ? "Unsaved changes \u2014 tap Apply to save." : "All settings synced.")
-            color: view.feedback !== "" ? Theme.colors.accent : Theme.colors.textSecondary
-            font.pixelSize: Theme.px(Theme.typography.caption, view.u)
-        }
+    NacScroller {
+        id: bar
+        list: schemaList
+        line: 108 * u
+        anchors { top: schemaList.top; bottom: schemaList.bottom; right: parent.right }
+        width: 110 * u
     }
 }

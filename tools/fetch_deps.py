@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DEPS_DIR = ROOT / "deps"
 
-JQ_URL = "https://github.com/jqlang/jq/releases/latest/download/jq-linux-armhf"
+JQ_URL = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-armhf"
 CURL_URL = "https://github.com/moparisthebest/static-curl/releases/latest/download/curl-armhf"
 CA_URL = "https://curl.se/ca/cacert.pem"
 
@@ -131,6 +131,13 @@ def verify_static_arm_elf(data, label="binary"):
     return True
 
 
+def verify_jq_elf(data, label="jq"):
+    verify_static_arm_elf(data, label)
+    if b"cannot get entropy for arc4random" in data:
+        raise FetchDepsError(f"{label}: contains glibc arc4random dependency incompatible with NAC kernel")
+    return True
+
+
 # Friendly aliases for callers/tests.
 check_static_arm_elf = verify_static_arm_elf
 is_static_arm_elf = verify_static_arm_elf
@@ -167,8 +174,7 @@ def fetch_all(deps_dir):
     ca_dest = deps_dir / "etc" / "ca-bundle.crt"
 
     print(f"jq:   {JQ_URL}")
-    write_verified(jq_dest, download(JQ_URL), 0o755,
-                   lambda d: verify_static_arm_elf(d, "jq"))
+    write_verified(jq_dest, download(JQ_URL), 0o755, verify_jq_elf)
 
     print(f"curl: {CURL_URL}")
     curl_bytes = download(CURL_URL)

@@ -30,7 +30,12 @@ my_tweak/
 ```
 
 - `manifest.json` must be valid UTF-8 JSON with all required fields from [PACKAGE_SPEC.md](PACKAGE_SPEC.md). Do not include catalog-only fields (`payload_sha256`, `example`, `url`).
-- `icon` must point to a relative PNG path under `payload/` (e.g. `payload/icon.png`).
+- Optional metadata fields (`summary`, `changelog`, `screenshots`, `icon_url`) may be included in `manifest.json` and mirrored in `index.json`:
+  - `summary`: optional nonempty string.
+  - `changelog`: optional nonempty string or array of nonempty strings / `{ "version": "1.0.0", "notes": "..." }` objects.
+  - `screenshots`: optional array of up to 4 `https://` URLs.
+  - `icon_url`: optional `https://` URL.
+- `icon` must point to a relative PNG path under `payload/` (e.g. `payload/icon.png`). Note that remote `icon_url` / `screenshots` are fetched on demand by the daemon's static `curl` (`fetch_media`) into RAM (`/tmp/nactopus/img/`, max 2 MB/file, cap 8 files) because NAC Qt5 uses OpenSSL 1.0.2k and cannot negotiate modern GitHub TLS directly.
 - **No undeclared root files**: extra files like `README.md`, `.DS_Store`, or subdirectories outside `payload/` are rejected by both `tools/pack_pkg.py` and the daemon.
 - Symlinks, hardlinks, special files, path traversal (`..`), and CR/LF in paths are rejected.
 
@@ -47,7 +52,8 @@ All five hooks must be POSIX `/bin/sh` scripts compatible with **BusyBox 1.21.1*
 | `uninstall.sh` | Clean up package-owned resources after `disable.sh` succeeds. |
 
 Rules for hooks:
-- **Read settings safely**: the daemon passes a read-only (`0444`) JSON file path in `$NACTOPUS_CONFIG`. Parse it with `jq` (e.g. `/opt/nactopus/bin/jq`) and **never** `source` or `eval` it.
+- **Read settings safely**: the daemon passes a temporary read-only (`0444`) JSON file copy in RAM tmpfs via `$NACTOPUS_CONFIG`. Parse it with `jq` (e.g. `/opt/nactopus/bin/jq`) and **never** `source` or `eval` it.
+- **No NAND logs or backups**: avoid writing log files or persistent backup snapshots to `/opt/nactopus`. Store scratch/temp state in `/tmp`.
 - **Respect the timeout**: hooks are killed by the daemon watchdog after `NACTOPUS_HOOK_TIMEOUT` seconds (default `60`).
 - **Stay reversible**: never modify factory files, touch rescue scripts/markers, or reboot the unit.
 
@@ -115,4 +121,4 @@ Use `"settings_schema": []` if your package has no configurable settings.
    rm -rf "$TMP"
    ```
 
-When you are ready to distribute your package, see [HOSTING_A_REPO.md](HOSTING_A_REPO.md).
+When you are ready to distribute your package, see [HOSTING_A_REPO.md](HOSTING_A_REPO.md). For updating Nactopus itself (not a package), see the `nactopus-release.json` self-update section in [PACKAGE_SPEC.md](PACKAGE_SPEC.md).

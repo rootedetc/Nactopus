@@ -14,9 +14,10 @@ $NAC_ADDRESS or --host (default 192.168.4.2, the board's Wi-Fi address).
 
   bundle <stock-dir> <out-tar.gz> [--tile connectivity|vehicle|tab]
       Generates the changed Applications page with tools/make_pages.py
-      (default: Applications › Connectivity) and packs system/, daemon/, ui/,
-      pages/, etc/nactopus.conf (if present), repo/index.json and runtime
-      dependencies into a reproducible .tar.gz with a files.md5 manifest.
+      (default: Applications › Nactopus) and packs system/, daemon/, ui/,
+      pages/, VERSION (if present), etc/nactopus.conf (if present), optional
+      repo/index.json and runtime dependencies into a reproducible .tar.gz
+      with a files.md5 manifest.
 
   install <stock-dir> [--tile connectivity|vehicle|tab] [--reboot]
       Builds the bundle, uploads it over SSH, extracts it into
@@ -27,10 +28,10 @@ $NAC_ADDRESS or --host (default 192.168.4.2, the board's Wi-Fi address).
       Runs /opt/nactopus/system/uninstall.sh over SSH (--no-reboot by
       default, unless --reboot is given).
 
-  status | rescue-status | rescue-reset | logs [--lines N]
+  status | rescue-status | rescue-reset | logs [--lines N] | diag [--lines N]
       systemd unit status, /tmp/nactopus/state.json, the broken marker,
-      the rescue script's status/reset, and journalctl logs for the
-      nactopus units.
+      the rescue script's status/reset, journalctl logs for the nactopus
+      units, and read-only volatile diagnostics.
 
   source list | add <url> [--name "..."] | remove <id> | enable <id> | disable <id>
       Manage Nactopus package repository sources on the NAC over SSH.
@@ -181,11 +182,18 @@ def _read_stock_bytes(stock_dir):
 def generated_pages(stock_dir, tile):
     data = _read_stock_bytes(stock_dir)
     make_pages = load_make_pages()
-    made, listing, said = make_pages.make({STOCK_NAME: data}, tile or "connectivity")
+    made, listing, said = make_pages.make({STOCK_NAME: data}, tile or "tab")
     return made, listing, said
 
 
-def bundle_files(stock_dir, tile="connectivity", repo_root=ROOT, allow_no_deps=False):
+def _verify_runtime_binary(verifier, rel, data):
+    verify = verifier.verify_static_arm_elf
+    if rel == "bin/jq":
+        verify = getattr(verifier, "verify_jq_elf", verifier.verify_static_arm_elf)
+    verify(data, rel)
+
+
+def bundle_files(stock_dir, tile="tab", repo_root=ROOT, allow_no_deps=False):
     """Return {arcname: bytes} for the install bundle (without files.md5)."""
     repo_root = Path(repo_root)
     for name in ("nactopus", "nactopus_click", "nactopus_disable"):
@@ -210,7 +218,7 @@ def bundle_files(stock_dir, tile="connectivity", repo_root=ROOT, allow_no_deps=F
     for rel in ("bin/curl", "bin/jq"):
         if rel in files:
             try:
-                verifier.verify_static_arm_elf(files[rel], rel)
+                _verify_runtime_binary(verifier, rel, files[rel])
             except verifier.FetchDepsError as exc:
                 raise DeployError(f"Invalid {rel}: {exc}. Run python3 tools/fetch_deps.py first") from exc
     _collect_tree(files, "system", repo_root / "system")
@@ -223,9 +231,14 @@ def bundle_files(stock_dir, tile="connectivity", repo_root=ROOT, allow_no_deps=F
     files["pages/pages.txt"] = listing.encode("ascii")
 
     index = repo_root / "repo" / "index.json"
-    if not index.is_file():
-        raise DeployError(f"missing catalog index: {index}")
-    files["repo/index.json"] = index.read_bytes()
+    if index.is_file():
+        files["repo/index.json"] = index.read_bytes()
+
+    version = repo_root / "VERSION"
+    if version.is_symlink():
+        raise DeployError(f"refusing to bundle a symlink: {version}")
+    if version.is_file():
+        files["VERSION"] = version.read_bytes()
 
     conf = repo_root / "etc" / "nactopus.conf"
     if conf.is_file():
@@ -278,13 +291,36 @@ def write_bundle(files, out_path):
     return out_path
 
 
-def build_bundle(stock_dir, out_path, tile="connectivity", repo_root=ROOT, allow_no_deps=False):
+def build_bundle(stock_dir, out_path, tile="tab", repo_root=ROOT, allow_no_deps=False):
     files, said = bundle_files(stock_dir, tile=tile, repo_root=repo_root, allow_no_deps=allow_no_deps)
     write_bundle(files, out_path)
     for line in said:
         print(line)
     print(f"bundle: {len(files) + 1} files -> {out_path}")
     return Path(out_path)
+
+
+def cmd_setup(args, host):
+    if not args.allow_no_deps:
+        deps = ROOT / "deps"
+        fetch_deps = load_tool("fetch_deps")
+        try:
+            for rel in ("bin/curl", "bin/jq"):
+                _verify_runtime_binary(fetch_deps, rel, (deps / rel).read_bytes())
+            ca = deps / "etc/ca-bundle.crt"
+            ready = ca.is_file() and ca.stat().st_size > 0
+        except (OSError, fetch_deps.FetchDepsError):
+            ready = False
+        if not ready and fetch_deps.main([]) != 0:
+            raise DeployError("failed to fetch ARMv7 runtime dependencies; "
+                              "run python3 tools/fetch_deps.py for details")
+
+    stock = Path(args.stock_dir)
+    if (stock / STOCK_NAME).exists() or (stock / STOCK_PLACE).exists():
+        verify_stock(_read_stock_bytes(stock))
+    else:
+        fetch_stock(args.stock_dir, host, user=args.user)
+    return cmd_install(args, host)
 
 
 def cmd_install(args, host):
@@ -361,6 +397,31 @@ def cmd_logs(args, host):
     command = (f"journalctl --no-pager {units} -n {int(args.lines)} 2>&1 "
                "|| journalctl --no-pager -n " + str(int(args.lines)))
     return remote_text(host, args.user, command)
+
+
+def build_diag_command(lines=100):
+    count = int(lines)
+    if count < 1:
+        raise DeployError("--lines must be at least 1")
+    units = " ".join(f"-u {u}.service" for u in UNITS)
+    return (
+        "echo '== df =='; "
+        "df -h /opt /tmp; "
+        "echo '== du =='; "
+        "du -sh /opt/nactopus/* /tmp/nactopus/* 2>/dev/null || true; "
+        "echo '== version =='; "
+        "cat /opt/nactopus/VERSION 2>/dev/null || echo unknown; "
+        "echo '== state.json =='; "
+        "cat /tmp/nactopus/state.json 2>/dev/null || echo 'no state.json'; "
+        "echo; echo '== rescue =='; "
+        f"sh {shlex.quote(RESCUE_SCRIPT)} status 2>/dev/null || true; "
+        "echo '== logs =='; "
+        f"journalctl --no-pager {units} -n {count} 2>&1 || true"
+    )
+
+
+def cmd_diag(args, host):
+    return remote_text(host, args.user, build_diag_command(args.lines))
 
 
 def cmd_fetch_stock(args, host):
@@ -449,16 +510,26 @@ def build_parser():
     p.add_argument("--allow-no-deps", action="store_true")
     p.add_argument("stock_dir")
     p.add_argument("out")
-    p.add_argument("--tile", choices=("connectivity", "vehicle", "tab"), default="connectivity",
-                   help="Applications placement: connectivity (default), vehicle, or tab")
+    p.add_argument("--tile", choices=("connectivity", "vehicle", "tab"), default="tab",
+                   help="Applications placement: tab (default), connectivity, or vehicle")
     p.set_defaults(func=cmd_bundle)
+
+    p = sub.add_parser("setup", help="prepare dependencies and stock page, then install")
+    _add_connection_args(p, suppress_defaults=True)
+    p.add_argument("--allow-no-deps", action="store_true")
+    p.add_argument("--stock-dir", default="stock")
+    p.add_argument("--tile", choices=("connectivity", "vehicle", "tab"), default="tab",
+                   help="Applications placement: tab (default), connectivity, or vehicle")
+    p.add_argument("--reboot", action="store_true",
+                   help="reboot the NAC after installing (default: --no-reboot)")
+    p.set_defaults(func=cmd_setup)
 
     p = sub.add_parser("install", help="bundle, upload and install on the NAC")
     _add_connection_args(p, suppress_defaults=True)
     p.add_argument("--allow-no-deps", action="store_true")
     p.add_argument("stock_dir")
-    p.add_argument("--tile", choices=("connectivity", "vehicle", "tab"), default="connectivity",
-                   help="Applications placement: connectivity (default), vehicle, or tab")
+    p.add_argument("--tile", choices=("connectivity", "vehicle", "tab"), default="tab",
+                   help="Applications placement: tab (default), connectivity, or vehicle")
     p.add_argument("--reboot", action="store_true",
                    help="reboot the NAC after installing (default: --no-reboot)")
     p.set_defaults(func=cmd_install)
@@ -481,6 +552,11 @@ def build_parser():
     _add_connection_args(p, suppress_defaults=True)
     p.add_argument("--lines", type=int, default=200)
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser("diag", help="read-only volatile diagnostics (no writes to NAND)")
+    _add_connection_args(p, suppress_defaults=True)
+    p.add_argument("--lines", type=int, default=100)
+    p.set_defaults(func=cmd_diag)
 
     p = sub.add_parser("source", help="manage Nactopus package repository sources on the NAC")
     _add_connection_args(p, suppress_defaults=True)

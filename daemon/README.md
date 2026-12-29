@@ -4,7 +4,7 @@
 
 ## Configuration (`etc/nactopus.conf`)
 
-Both `nactopusd.sh` and `nactopus-pkg.sh` safely load `$ROOT/etc/nactopus.conf` for unset `NACTOPUS_*` variables using a `while IFS='=' read -r` parser (never `source`/`.` or `eval`). Only allowlisted keys (`NACTOPUS_INDEX_URL`, `NACTOPUS_WAVE`, `NACTOPUS_HARDWARE`, `NACTOPUS_HOOK_TIMEOUT`, `NACTOPUS_MAX_DOWNLOAD_BYTES`, `NACTOPUS_MAX_ARCHIVE_BYTES`, `NACTOPUS_FIRMWARE`) are accepted, and existing environment variables take precedence.
+Both `nactopusd.sh` and `nactopus-pkg.sh` safely load `$ROOT/etc/nactopus.conf` for unset `NACTOPUS_*` variables using a `while IFS='=' read -r` parser (never `source`/`.` or `eval`). Only allowlisted keys (`NACTOPUS_INDEX_URL`, `NACTOPUS_SELF_UPDATE_URL`, `NACTOPUS_BOOT_UPDATE_CHECK`, `NACTOPUS_BOOT_CHECK_DELAY`, `NACTOPUS_WAVE`, `NACTOPUS_HARDWARE`, `NACTOPUS_HOOK_TIMEOUT`, `NACTOPUS_MAX_DOWNLOAD_BYTES`, `NACTOPUS_MAX_ARCHIVE_BYTES`, `NACTOPUS_FIRMWARE`) are accepted, and existing environment variables take precedence.
 
 ## IPC contract
 
@@ -43,7 +43,8 @@ The worker claims `worker.lock/pid` by linking a prepared PID file. A missing PI
   "online": true,
   "daemon_alive": true,
   "heartbeat_ts": 1798502400,
-  "nactopus_version": "0.1.0",
+  "nactopus_version": "0.2.0",
+  "nand_minimal": true,
   "repo_url": "https://...",
   "device": { "wave": "Wave 4", "firmware": "44.07.33.32", "hardware": ["vp2"] },
   "rescue": {
@@ -52,12 +53,18 @@ The worker claims `worker.lock/pid` by linking a prepared PID file. A missing PI
     "boot_count": 0,
     "overlay_disabled": false,
     "tweaks_disabled": false,
-    "last_backup": "Never",
+    "last_backup": "Disabled (minimal NAND)",
     "partition_ok": true
   },
   "sources": [],
   "catalog": [],
   "installed": [],
+  "active_job": null,
+  "queue": [],
+  "self_update": { "current_version": "0.2.0", "available": false, "version": "", "changelog": "", "requires_reboot": false, "checked": false, "applied_version": "", "error": "" },
+  "update_prompt": { "pending": false, "dismissed": false, "checked_this_boot": false, "self_update": { "available": false, "version": "", "changelog": "" }, "package_updates": [], "total_count": 0 },
+  "media_cache": {},
+  "last_ack_id": "",
   "busy": false,
   "busy_pkg": "",
   "last_status": "Ready.",
@@ -79,7 +86,7 @@ Startup runs eligible hooks under `boot-applying` and renames it to `boot-applie
 
 Hooks receive a temporary mode `0444` copy in `NACTOPUS_CONFIG`. This protects against accidental edits. Hooks still run with daemon privileges. The watchdog uses a process group with `setsid` when available and otherwise enumerates descendants with `ps`.
 
-Install and update stage `DISABLED` and `INSTALLING` before publication. Successful installation clears `INSTALLING`. Updates validate existing values against the new schema, falling back to defaults for incompatible values. Recovery files in `backups/update-prev-<id>-<pid>` survive failed updates and are excluded from the 20 ordinary backups retained. Inspect these files after an interruption or failed rollback.
+Install and update stage `DISABLED` and `INSTALLING` before publication, using RAM tmpfs under `$RUN/stage/`. Successful installation clears `INSTALLING`. Updates validate existing values against the new schema, falling back to defaults for incompatible values. In-RAM rollback directories (`$RUN/stage/update-prev-<id>-<pid>`) are removed immediately on both success and failure so zero persistent backups or logs remain on NAND. Legacy `backup`/`create_backup` returns an error (`Backups disabled (minimal NAND).`).
 
 ## Tooling & OpenSSL 1.0.2k / HTTPS requirements
 
@@ -90,14 +97,14 @@ If `$ROOT/etc/keys/<source_id>.pub` (or legacy `$ROOT/etc/publisher.pub`) contai
 
 ## Layout & `PACKAGE_SPEC.md` compliance
 
-- `etc/nactopus.conf`: default configuration (`NACTOPUS_INDEX_URL`, `NACTOPUS_WAVE`, `NACTOPUS_HOOK_TIMEOUT`).
+- `VERSION`: installed Nactopus Store version string (default `0.2.0`).
+- `etc/nactopus.conf`: default configuration (`NACTOPUS_INDEX_URL`, `NACTOPUS_SELF_UPDATE_URL`, `NACTOPUS_BOOT_UPDATE_CHECK`, `NACTOPUS_BOOT_CHECK_DELAY`, `NACTOPUS_WAVE`, `NACTOPUS_HOOK_TIMEOUT`).
 - `etc/sources.json`: configured repository sources (pre-configured verified official source `https://raw.githubusercontent.com/rootedetc/nactopus-official-repo/main/index.json` plus user-added third-party sources). Sources expose `verified: true` only for `official`; third-party sources emit `verified: false`.
-- `etc/keys/<source_id>.pub`: optional per-source PEM public keys for OpenSSL signature verification.
+- `etc/keys/<source_id>.pub` / `etc/self-update.pub`: optional PEM public keys for OpenSSL signature verification.
 - `firmware`, `wave`, `hardware`: device identifiers provisioned by integration (`NACTOPUS_FIRMWARE`, `NACTOPUS_WAVE`, `NACTOPUS_HARDWARE` override for testing).
-- `cache/sources/<source_id>.json`: last valid downloaded catalog per source (plus legacy `cache/index.json`); `cache/install-*` / `cache/update-*`: temporary staging.
+- `$RUN/cache/sources/<source_id>.json` and `$RUN/cache/index.json` (in RAM tmpfs `/tmp/nactopus`): downloaded catalogs and merged cache; `$RUN/stage/*`: temporary install/update/self-update staging; `$RUN/img/*`: LRU-capped media cache (8 files, max 2 MiB each, magic-byte verified).
 - `packages/<id>/`: installed package files (`manifest.json`, `metadata.json`, hooks, `payload/`); `DISABLED`, `QUARANTINED`, and `REBOOT_PENDING` (containing the boot ID) markers.
 - `config/<id>.json`: typed JSON settings validated against `settings_schema` (`toggle`, `slider`, `select`), atomically replaced with rollback on failed `apply.sh`.
-- `backups/`: pre-install, pre-update, and manual backups of `$ROOT/config` and installed package list.
-- `state/`: rescue/status flags (`boot-count`, `overlay-disabled`, `tweaks-disabled`, `last-backup`, `partition-error`, `rescue-available`) and `sources-status.json`.
+- `state/`: rescue flags only (`boot-count`, `overlay-disabled`, `tweaks-disabled`, `partition-error`, `rescue-available`). No `backups/`, `cache/`, or `.log` files are stored under `/opt/nactopus`.
 
 `nactopus-pkg.sh` enforces `docs/PACKAGE_SPEC.md`: strict `^[a-z][a-z0-9_]{0,63}$` IDs, exact firmware match, hardware tag matching, refusal of `example: true` entries, archive SHA-256 + expanded size limit (`NACTOPUS_MAX_DOWNLOAD_BYTES`, `NACTOPUS_MAX_ARCHIVE_BYTES`, default 32 MiB) + path/link/duplicate/count checks, full embedded `manifest.json` vs catalog verification (including nonempty `name`, `author`, `description`), `payload_sha256` verification, and idempotent lifecycle hooks (`install.sh`, `enable.sh`, `apply.sh`, `disable.sh`, `uninstall.sh`).

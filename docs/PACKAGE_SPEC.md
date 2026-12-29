@@ -24,6 +24,19 @@ Require an exact firmware match and at least one detected matching tag for a non
 
 For each regular file under `payload/`, sort by archive-relative path in UTF-8 byte order. Append its lowercase SHA-256 hex digest, two ASCII spaces, the path including `payload/`, and LF to a byte stream. Reject CR and LF in paths. Hash that stream with SHA-256. This avoids hashing the manifest into itself.
 
+### Optional metadata fields
+
+Both `manifest.json` and catalog `packages` entries accept these optional fields:
+
+| Field | Type and rule |
+| --- | --- |
+| `summary` | Optional nonempty string shown on cards and compact lists |
+| `changelog` | Optional nonempty string, or array of nonempty strings / `{ "version": "...", "notes": "..." }` objects |
+| `screenshots` | Optional array of up to 4 `https://` image URLs |
+| `icon_url` | Optional `https://` icon URL (falls back to bundled `icon` when offline/installed) |
+
+Remote images (`screenshots`, `icon_url`) are **never** fetched directly by Qt QML because NAC Qt5 ships OpenSSL 1.0.2k and cannot negotiate modern GitHub TLS. Instead, the UI asks the daemon (`fetch_media`) to download them via static `curl` into the LRU-capped RAM cache `/tmp/nactopus/img/` (max 2 MB/file, cap 8 files).
+
 ## Controls
 
 Each object has a unique `key` using the ID syntax, a plain text `label`, a `type` and a typed `default`.
@@ -36,7 +49,7 @@ Validate defaults and submitted settings in the daemon. Reject unknown keys. Sto
 
 ## Lifecycle
 
-Use idempotent POSIX shell hooks at the archive root. Run with the package directory as working directory and expose the absolute path of a read-only settings JSON file in `NACTOPUS_CONFIG`. Never source settings as shell code. Hooks must work offline, finish within a daemon-enforced timeout and return zero on success. Use no-op hooks where appropriate.
+Use idempotent POSIX shell hooks at the archive root. Run with the package directory as working directory and expose the absolute path of a temporary read-only settings JSON copy (stored in RAM tmpfs under `/tmp/nactopus`) in `NACTOPUS_CONFIG`. Never source settings as shell code. Hooks must work offline, finish within a daemon-enforced timeout and return zero on success. Use no-op hooks where appropriate.
 
 | Hook | Contract |
 | --- | --- |
@@ -46,7 +59,7 @@ Use idempotent POSIX shell hooks at the archive root. Run with the package direc
 | disable.sh | Undo active changes and retain preferences |
 | uninstall.sh | Clean up package-owned resources after disable succeeds |
 
-On failed enable, call disable. On failed settings edits, restore the previous settings and reapply. If rollback fails, isolate the package and report the failure. Keep local recovery files until cleanup succeeds. Hooks must never modify rescue, reboot the unit or overwrite factory files.
+On failed enable, call disable. On failed settings edits, restore the previous settings and reapply. If rollback fails, isolate the package and report the failure. No persistent backups or log files are written to NAND; staging and temporary recovery copies live only in RAM (`/tmp/nactopus/stage/*`). Hooks must never modify rescue, reboot the unit or overwrite factory files.
 
 ## Catalog
 
@@ -71,4 +84,14 @@ For releases, verify publisher authentication and archive digest before extracti
 
 ### Multi-source notes
 
-Nactopus supports an official source (`etc/sources.json`) plus user-added third-party sources. Each source maintains its own cached catalog (`cache/sources/<source_id>.json`) and optional pinned OpenSSL public key (`etc/keys/<source_id>.pub`). Installed packages remain bound to their originating `source_id` so updates only come from the same source and third-party repos cannot hijack official packages.
+Nactopus supports an official source (`etc/sources.json`) plus user-added third-party sources. Each source maintains its own RAM-cached catalog (`/tmp/nactopus/cache/sources/<source_id>.json`, merged into `/tmp/nactopus/cache/index.json`) and optional pinned OpenSSL public key (`etc/keys/<source_id>.pub`). Installed packages remain bound to their originating `source_id` so updates only come from the same source and third-party repos cannot hijack official packages.
+
+## Store self-update manifest (`nactopus-release.json`)
+
+Nactopus self-updates use a separate release manifest configured via `NACTOPUS_SELF_UPDATE_URL` (default `https://github.com/rootedetc/Nactopus/releases/latest/download/nactopus-release.json`), with optional detached OpenSSL signature verification against `etc/self-update.pub` or `etc/publisher.pub`.
+
+Self-update archives must follow a strict allowlist:
+- **Allowed**: `VERSION`, `ui/**`, `daemon/nactopusd.sh`, `daemon/nactopus-pkg.sh`, and optional `etc/ca-bundle.crt`, `bin/curl`, `bin/jq`.
+- **Rejected**: `system/*` (keeps rescue independent), `pages/*`, `etc/sources.json`, `etc/nactopus.conf`, `packages/*`, `config/*`, `state/*`.
+
+Staging and mid-swap rollback run strictly in RAM (`/tmp/nactopus/stage/*`), with immediate cleanup (zero old version kept on NAND), followed by a daemon re-exec of `nactopusd.sh`. Build reproducible release artifacts with `tools/build_release.py`.

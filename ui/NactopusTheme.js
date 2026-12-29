@@ -1,70 +1,26 @@
 .pragma library
 
-// Native PSA NAC Wave 3/4 design tokens for Nactopus.
-// Designed to blend seamlessly with UiKit's Style.ambiance dark chrome
-// while adding a subtle octopus teal-blue accent for Nactopus identity.
+var colors = { background: "#000000", text: "#FFFFFF", info: "#A8B5C2", accent: "#2EA8E6", warning: "#F59E0B" }
+var typography = { title: 48, row: 34, body: 32, caption: 24 }
+var spacing = { margin: 24, rowHeight: 108, touchMin: 50 }
 
-var colors = {
-    // Base surfaces (dark NAC chrome)
-    bgBase: "#0C1016",
-    bgSidebar: "#111720",
-    bgSurface: "#161E29",
-    bgSurfaceElevated: "#1D2735",
-    bgSurfacePressed: "#243245",
-    bgModalScrim: "#CC090D12",
-
-    // Borders & hairlines
-    borderSubtle: "#253142",
-    borderStrong: "#35465E",
-    divider: "#1E2836",
-
-    // Nactopus accent (subtle oceanic teal-blue)
-    accent: "#1FB6C9",
-    accentSoft: "#1A3945",
-    accentPressed: "#1694A6",
-    accentGlow: "#331FB6C9",
-
-    // Semantic states (aligned with NAC ambiance)
-    textPrimary: "#F2F6FA",
-    textSecondary: "#9AA8BA",
-    textMuted: "#68778C",
-    success: "#32C48D",
-    successSoft: "#16382E",
-    warning: "#F59E0B",
-    warningSoft: "#3B2A12",
-    danger: "#EF4444",
-    dangerSoft: "#3D181C",
-    info: "#38BDF8",
-    infoSoft: "#153247"
+function color(styleObj, prop, fallback) {
+    return ambiance(styleObj, prop, fallback)
 }
 
-var typography = {
-    // Fallback family when Style.ambiance.global_header_font_family is unavailable
-    fontFamily: "Peugeot",
-    h1: 36,
-    h2: 28,
-    h3: 24,
-    body: 21,
-    caption: 17,
-    badge: 15
+function categoryColor(category) {
+    return category ? colors.accent : colors.info
 }
 
-var spacing = {
-    xs: 6,
-    sm: 12,
-    md: 18,
-    lg: 24,
-    xl: 32,
-    sidebarWidth: 210,
-    touchMin: 68,       // Minimum automotive touch target (px at u=1)
-    rowHeight: 104,     // Matches NAC SettingsLine (108 * u)
-    cardHeight: 196,
-    cardRadius: 10,
-    buttonRadius: 8,
-    badgeRadius: 6
+function categoryBg(category) {
+    return colors.background
 }
 
-// Helper to scale a token value by the NAC layout unit `u`
+function cachedMedia(mediaCache, url) {
+    var path = String((mediaCache && mediaCache[url]) || "")
+    return /^file:\/\/\/tmp\/nactopus\/img\/[a-zA-Z0-9_.-]+$/.test(path) ? path : ""
+}
+
 function px(value, u) {
     return Math.round(value * (u || 1))
 }
@@ -78,21 +34,62 @@ function ambiance(styleObj, prop, fallback) {
     return fallback
 }
 
-// Badge color lookup for package categories
-function categoryColor(category) {
-    var c = (category || "").toLowerCase()
-    if (c === "camera" || c === "video") return colors.info
-    if (c === "audio" || c === "interface" || c === "theme" || c === "ui") return colors.accent
-    if (c === "utility" || c === "system" || c === "kernel" || c === "rescue") return colors.warning
-    if (c === "app" || c === "telemetry" || c === "can") return colors.success
-    return colors.textSecondary
-}
-
-function categoryBg(category) {
-    var c = (category || "").toLowerCase()
-    if (c === "camera" || c === "video") return colors.infoSoft
-    if (c === "audio" || c === "interface" || c === "theme" || c === "ui") return colors.accentSoft
-    if (c === "utility" || c === "system" || c === "kernel" || c === "rescue") return colors.warningSoft
-    if (c === "app" || c === "telemetry" || c === "can") return colors.successSoft
-    return colors.bgSurfaceElevated
+// Convert string, array of strings, or array/object of { version, notes } to plain text.
+function formatChangelog(changelog) {
+    if (!changelog) return ""
+    var lines = []
+    function pushEntry(entry) {
+        if (entry === null || entry === undefined) return
+        if (typeof entry === "string") {
+            var s = entry.replace(/^\s+|\s+$/g, "")
+            if (s !== "") lines.push(s)
+            return
+        }
+        if (typeof entry === "object") {
+            var header = ""
+            if (entry.version) {
+                var v = String(entry.version).replace(/^\s+|\s+$/g, "")
+                header = (v.indexOf("v") === 0 || v.indexOf("V") === 0) ? v : ("v" + v)
+            }
+            var notes = entry.notes
+            if (notes === undefined || notes === null) notes = entry.changes
+            if (notes === undefined || notes === null) notes = entry.summary
+            if (notes && notes.length !== undefined && typeof notes !== "string") {
+                if (header !== "") lines.push(header)
+                for (var j = 0; j < notes.length; j++) {
+                    var item = String(notes[j] || "").replace(/^\s+|\s+$/g, "")
+                    if (item !== "") lines.push((item.indexOf("-") === 0 || item.indexOf("*") === 0) ? item : ("- " + item))
+                }
+            } else {
+                var body = notes ? String(notes).replace(/^\s+|\s+$/g, "") : ""
+                if (header !== "" && body !== "") {
+                    if (body.indexOf("\n") >= 0) lines.push(header + "\n" + body)
+                    else lines.push(header + ": " + body)
+                } else if (header !== "") {
+                    lines.push(header)
+                } else if (body !== "") {
+                    lines.push(body)
+                }
+            }
+        }
+    }
+    if (typeof changelog === "string") {
+        return changelog.replace(/^\s+|\s+$/g, "")
+    }
+    if (changelog.length !== undefined && typeof changelog.length === "number") {
+        for (var i = 0; i < changelog.length; i++) {
+            var raw = changelog[i]
+            if (typeof raw === "string") {
+                var trimmed = raw.replace(/^\s+|\s+$/g, "")
+                if (trimmed !== "") {
+                    lines.push((trimmed.indexOf("-") === 0 || trimmed.indexOf("*") === 0) ? trimmed : ("- " + trimmed))
+                }
+            } else {
+                pushEntry(raw)
+            }
+        }
+        return lines.join("\n")
+    }
+    pushEntry(changelog)
+    return lines.join("\n")
 }

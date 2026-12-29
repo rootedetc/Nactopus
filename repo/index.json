@@ -14,6 +14,13 @@
       "category": "camera",
       "author": "Nactopus examples",
       "description": "Adjust the camera view layout on a compatible display.",
+      "summary": "Switch between Standard and Wide rear-view camera layouts.",
+      "changelog": [
+        {
+          "version": "1.0.0",
+          "notes": "Initial example entry demonstrating a select control and reboot-required flow."
+        }
+      ],
       "icon": "payload/icon.png",
       "firmware": [
         "44.07.33.32"
@@ -47,6 +54,13 @@
       "category": "audio",
       "author": "Nactopus examples",
       "description": "Restore the preferred audio source when a CarPlay session ends.",
+      "summary": "Automatically return to your previous audio source after CarPlay.",
+      "changelog": [
+        {
+          "version": "1.0.0",
+          "notes": "Initial example entry demonstrating a toggle control without reboot."
+        }
+      ],
       "icon": "payload/icon.png",
       "firmware": [
         "44.07.33.32"
@@ -74,6 +88,13 @@
       "category": "interface",
       "author": "Nactopus examples",
       "description": "Set the brightness of the homebrew menu at night.",
+      "summary": "Tune Nactopus night-mode brightness from 10% to 100%.",
+      "changelog": [
+        {
+          "version": "1.0.0",
+          "notes": "Initial example entry demonstrating a slider control across vp1 and vp2."
+        }
+      ],
       "icon": "payload/icon.png",
       "firmware": [
         "44.07.33.32"
