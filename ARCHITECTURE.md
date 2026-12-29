@@ -13,7 +13,7 @@ Applications › Nactopus  (optional: --tile connectivity | --tile vehicle)
   system/  systemd units, bind mounts, independent rescue (never touched by self-update)
 ```
 
-## Minimal NAND footprint
+## Minimal storage use
 
 To protect head-unit NAND endurance and free space, Nactopus v0.2.0 keeps **no manual version rollback, no persistent backup snapshots (`/opt/nactopus/backups` removed), and no log files on NAND**.
 

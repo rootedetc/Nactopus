@@ -124,7 +124,7 @@ for (const required of ['heartbeat_ts', 'backup_available', 'pendingPackageId', 
                         'execTimeout', 'findInstalledById', 'pendingRequestId', 'daemon_alive', 'set_config', '"sync"', '"uninstall"',
                         'nand_minimal', 'last_ack_id', 'active_job', 'queue', 'self_update', 'update_prompt', 'media_cache',
                         'enqueueJob', 'sendQuickAction', 'update_all', 'queue_cancel', 'dismiss_update_prompt', 'fetch_media',
-                        'check_self_update', 'Minimal NAND', 'SearchKeyboardSheet', 'UpdatePromptDialog']) {
+                        'check_self_update', 'Minimal storage use', 'SearchKeyboardSheet', 'UpdatePromptDialog']) {
   assert.ok(appSrc.includes(required), `ui/NactopusApp.qml missing required token: ${required}`);
 }
 for (const token of ['source_add', 'source_remove', 'source_enable', 'source_disable', 'selectedSourceScope', 'sourcesList']) {

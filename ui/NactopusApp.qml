@@ -721,7 +721,7 @@ Item {
                               (app.selfUpdateInfo.available ? "  ·  Update " + app.selfUpdateInfo.version + "  " + Theme.formatChangelog(app.selfUpdateInfo.changelog) : "") :
                           index === 1 ? (app.officialSource.status || "Never synced") + "  ·  " + (app.officialSource.url || app.stateData.repo_url || "") :
                           index === 2 ? (app.tweaksDisabled ? "Safe mode" : "Active") + "  ·  Boots " + (app.rescueInfo.boot_count || 0) +
-                              (app.stateData.nand_minimal ? "  ·  Minimal NAND — no local logs or backups" : "") :
+                              (app.stateData.nand_minimal ? "  ·  Minimal storage use — no local logs or backups" : "") :
                           (app.device.wave || "") + "  ·  " + (app.device.firmware || "") + "  ·  SSH diagnostics: tools/deploy.py diag"
                 }
             }

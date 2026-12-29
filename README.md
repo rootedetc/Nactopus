@@ -5,7 +5,7 @@
 # Nactopus
 
 Install Nactopus once on your PSA NAC Wave 4 (`44.07.33.32`), then install, configure and update homebrew apps and tweaks directly on your car screen.<br>
-The **Official Nactopus Repository** comes preinstalled, starting with **NAC DOOM**.
+The **Official Nactopus Repository** comes preinstalled.
 
 ## Before you start
 
@@ -44,14 +44,14 @@ After a successful install, remind me to reboot the NAC.
 
    Setup downloads missing tools, verifies the factory page and installs Nactopus. If the NAC’s Wi-Fi has no internet, run `python3 tools/fetch_deps.py` before switching networks.
 
-3. After reboot, open **Applications › Nactopus** using the bottom tab. Connect the car to Wi-Fi or a hotspot, tap **Refresh**, then install **NAC DOOM**. Add trusted community repositories under **Sources**.
+3. After reboot, open **Applications › Nactopus** using the bottom tab. Connect the car to Wi-Fi or a hotspot, tap **Refresh**, then browse and install packages. Add trusted community repositories under **Sources**.
 
 ## What you get
 
-- The preinstalled **Official Nactopus Repository** with **NAC DOOM**.
+- The preinstalled **Official Nactopus Repository**.
 - A download queue with live progress and **Update All**.
 - One update prompt per boot when updates are available, plus Store self-updates.
-- Minimal NAND use with no persistent local logs or backups.
+- Minimal storage use with no persistent local logs or backups.
 - Boot-loop rescue and easy removal with `python3 tools/deploy.py uninstall --reboot`.
 
 ## Developers & Advanced Usage
