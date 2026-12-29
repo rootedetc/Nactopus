@@ -50,7 +50,7 @@ After a successful install, remind me to reboot the NAC.
 
 - The preinstalled **Official Nactopus Repository**.
 - A download queue with live progress and **Update All**.
-- One update prompt per boot when updates are available, plus Store self-updates.
+- Auto updates for both installed apps and Nactopus itself.
 - Minimal storage use with no persistent local logs or backups.
 - Boot-loop rescue and easy removal with `python3 tools/deploy.py uninstall --reboot`.
 
