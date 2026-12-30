@@ -1,0 +1,70 @@
+name: Nactopus Publisher
+description: Build, verify, optionally sign and publish a Nactopus v1 package repository release from package.yml sources.
+
+# Pin this action by full commit SHA in caller workflows:
+#   uses: rootedetc/Nactopus@<40-character-commit-sha>
+#
+# GH_TOKEN and NACTOPUS_SIGNING_KEY_PEM are intentionally NOT action inputs.
+# They are read only from the job environment by tools/publish.py.
+# No key is required by default; without NACTOPUS_SIGNING_KEY_PEM releases are
+# unsigned and still carry SHA256SUMS. A provided key must be a valid RSA-3072 private
+# key PEM; signed releases cannot silently downgrade to unsigned. Dry runs
+# never use GH_TOKEN or the network.
+
+inputs:
+  packages:
+    description: JSON array of relative package source directories (complete snapshot, including unchanged packages)
+    required: true
+  tag:
+    description: Existing v-prefixed release tag (for example v1.0.0)
+    required: true
+  changelog:
+    description: Relative path to the Markdown release notes file
+    required: true
+  dry_run:
+    description: Build and verify locally without touching GitHub (default true; signed only when NACTOPUS_SIGNING_KEY_PEM is set)
+    required: false
+    default: "true"
+  initial_release:
+    description: Explicitly allow the first catalog release when no prior published catalog exists (default false)
+    required: false
+    default: "false"
+  release_published:
+    description: Attach to/verify an existing published release without rewriting release metadata (default false)
+    required: false
+    default: "false"
+  draft_only:
+    description: Upload and verify assets on a retained draft without publishing or changing latest (requires dry_run false; default false)
+    required: false
+    default: "false"
+
+outputs:
+  catalog_path:
+    description: Path to the generated and verified nactopus.json
+    value: ${{ steps.publish.outputs.catalog_path }}
+  assets_dir:
+    description: Directory containing the generated release assets
+    value: ${{ steps.publish.outputs.assets_dir }}
+  release_url:
+    description: URL of the published release (empty for dry runs and draft-only runs)
+    value: ${{ steps.publish.outputs.release_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build, verify and publish packages
+      id: publish
+      shell: bash
+      env:
+        INPUT_PACKAGES: ${{ inputs.packages }}
+        INPUT_TAG: ${{ inputs.tag }}
+        INPUT_CHANGELOG: ${{ inputs.changelog }}
+        INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        INPUT_INITIAL_RELEASE: ${{ inputs.initial_release }}
+        INPUT_RELEASE_PUBLISHED: ${{ inputs.release_published }}
+        INPUT_DRAFT_ONLY: ${{ inputs.draft_only }}
+      run: |
+        set -euo pipefail
+        python3 "$GITHUB_ACTION_PATH/tools/publish.py" \
+          --repo-root "$GITHUB_WORKSPACE" \
+          --github-output "$GITHUB_OUTPUT"

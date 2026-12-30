@@ -1,0 +1,101 @@
+# Sample Nactopus publisher caller workflow.
+# Copy to .github/workflows/publish.yml in your package repository and replace:
+#   * the Nactopus action commit SHA below with the full 40-hex commit SHA you reviewed
+#   * the packages JSON array with your complete package source snapshot
+#   * initial_release: 'true' only for the very first catalog release
+#   * draft_only: 'true' with dry_run: 'false' to upload and verify a retained
+#     draft without publishing or changing latest (conflicts with
+#     release_published and dry_run)
+#
+# Secrets (optional signing):
+#   * GH_TOKEN is the job-scoped GITHUB_TOKEN; only the protected `release` job
+#     receives write permission.
+#   * NACTOPUS_SIGNING_KEY_PEM is optional. No signing key is required by
+#     default: when the secret is unset/empty the publisher emits unsigned
+#     assets plus SHA256SUMS. If configured it must be an RSA-3072 private key
+#     PEM; invalid keys fail and a prior signed catalog cannot be downgraded to
+#     unsigned. Store it in the protected GitHub `release` environment.
+# Never expose either secret to pull_request jobs, package hooks or publisher tests.
+
+name: Publish Nactopus Packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and verify locally without touching GitHub
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the exact tagged commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Verify tag checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")"
+      - name: Publisher dry run (unsigned unless a key is explicitly provided, no secrets)
+        uses: rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567
+        with:
+          packages: '["packages/base", "packages/hello"]'
+          tag: ${{ github.ref_name }}
+          changelog: CHANGELOG.md
+          dry_run: 'true'
+
+  publish:
+    if: github.event_name == 'push'
+    # Configure this protected environment with required reviewers. The
+    # NACTOPUS_SIGNING_KEY_PEM secret is optional: leave it unset for unsigned
+    # releases (still checksum-verified) or set an RSA-3072 key to sign.
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nactopus-publish-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the exact tagged commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Verify tag checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")"
+      - name: Publish Nactopus release
+        id: publish
+        uses: rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567
+        with:
+          packages: '["packages/base", "packages/hello"]'
+          tag: ${{ github.ref_name }}
+          changelog: CHANGELOG.md
+          dry_run: 'false'
+          initial_release: 'false'
+          release_published: 'false'
+          draft_only: 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Empty when the secret is not configured, which selects unsigned mode.
+          NACTOPUS_SIGNING_KEY_PEM: ${{ secrets.NACTOPUS_SIGNING_KEY_PEM }}
+      - name: Show publisher outputs
+        run: |
+          printf 'release_url=%s\n' '${{ steps.publish.outputs.release_url }}'
+          printf 'catalog_path=%s\n' '${{ steps.publish.outputs.catalog_path }}'
+          printf 'assets_dir=%s\n' '${{ steps.publish.outputs.assets_dir }}'

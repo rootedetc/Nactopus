@@ -7,8 +7,13 @@ and a README.md.
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ACTION_REF = "0123456789abcdef0123456789abcdef01234567"
+ACTION_REF_RE = re.compile(r"^[0-9a-f]{40}\Z")
 
 
 class InitRepoError(ValueError):
@@ -96,10 +101,82 @@ def _build_readme(name: str, maintainer: str, description: str, url: str) -> str
         "     --url https://raw.githubusercontent.com/<user>/<repo>/main/packages/<id>-<ver>.tar.gz\n"
         "   ```\n\n"
         "## Optional OpenSSL signing\n\n"
-        "You may publish a detached signature `index.json.sig` alongside `index.json`:\n\n"
+        "Publisher releases are unsigned by default and still include\n"
+        "`SHA256SUMS`; no signing key is required. You may optionally sign a\n"
+        "legacy detached `index.json.sig` alongside `index.json`:\n\n"
         "```sh\n"
         "openssl dgst -sha256 -sign repo-private.pem -out index.json.sig index.json\n"
-        "```\n"
+        "```\n\n"
+        "## Publishing releases with the generic workflow\n\n"
+        "This repository also includes `.github/workflows/publish.yml`, which uses\n"
+        "the reusable Nactopus publisher action pinned by full commit SHA.\n\n"
+        "1. Write each package source as `package.yml` (with `payload/` and\n"
+        "   optional lifecycle hooks) and list every package directory in the\n"
+        "   workflow's `packages` JSON array.\n"
+        "2. Add a `CHANGELOG.md` section `## vX.Y.Z` with one `### ID X.Y.Z`\n"
+        "   section for every package in the release.\n"
+        "3. Push a matching `vX.Y.Z` tag. Configure the protected `release`\n"
+        "   environment with required reviewers. Signing is optional: leave\n"
+        "   `NACTOPUS_SIGNING_KEY_PEM` unset for unsigned releases, or add an\n"
+        "   RSA-3072 secret to sign and publish `publisher.pub` /\n"
+        "   `nactopus.json.sig`. An invalid key fails, and a signed catalog cannot\n"
+        "   silently downgrade to unsigned. Use `dry_run: 'true'` (unsigned\n"
+        "   unless a key is provided) and `initial_release: 'true'` for the\n"
+        "   initial dry run; use `draft_only: 'true'` with `dry_run: 'false'` to\n"
+        "   upload and verify a retained draft without publishing or changing\n"
+        "   latest.\n\n"
+        "Run the publisher locally with `python3 tools/publish.py` from the\n"
+        "Nactopus checkout, or inspect `tools/publisher/README.md` for the\n"
+        "complete caller workflow and optional key fingerprint commands.\n"
+    )
+
+
+def _build_publish_workflow(action_ref: str, packages_json: str) -> str:
+    template_path = ROOT / "tools" / "publisher" / "publish.yml"
+    if template_path.is_file():
+        text = template_path.read_text(encoding="utf-8")
+        text = text.replace(
+            "rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567",
+            f"rootedetc/Nactopus@{action_ref}",
+        )
+        text = text.replace(
+            "'[\"packages/base\", \"packages/hello\"]'",
+            repr(packages_json),
+        )
+        return text
+    return (
+        "name: Publish Nactopus Packages\n\n"
+        "on:\n  push:\n    tags: [\"v*\"]\n\n"
+        "permissions:\n  contents: read\n\n"
+        "jobs:\n  publish:\n    runs-on: ubuntu-latest\n"
+        "    environment: release\n    permissions:\n      contents: write\n"
+        "    concurrency:\n      group: nactopus-publish-${{ github.repository }}\n"
+        "      cancel-in-progress: false\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n"
+        "        with:\n          ref: ${{ github.ref }}\n          fetch-depth: 0\n"
+        "      - name: Publish Nactopus release\n"
+        f"        uses: rootedetc/Nactopus@{action_ref}\n"
+        "        with:\n"
+        f"          packages: {packages_json!r}\n"
+        "          tag: ${{ github.ref_name }}\n"
+        "          changelog: CHANGELOG.md\n"
+        "          dry_run: 'false'\n"
+        "          draft_only: 'false'\n"
+        "        env:\n"
+        "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n"
+        "          # Optional: unset/empty publishes unsigned with SHA256SUMS.\n"
+        "          NACTOPUS_SIGNING_KEY_PEM: ${{ secrets.NACTOPUS_SIGNING_KEY_PEM }}\n"
+    )
+
+
+def _build_changelog_template() -> str:
+    return (
+        "# Changelog\n\n"
+        "<!-- Add one heading matching each release tag and one package section per selected package. -->\n\n"
+        "## v0.1.0\n\n"
+        "### example 0.1.0\n\n"
+        "- Initial release.\n"
     )
 
 
@@ -111,6 +188,8 @@ def init_repo(
     description: str | None = None,
     url: str = "https://raw.githubusercontent.com/<user>/<repo>/main/index.json",
     force: bool = False,
+    action_ref: str = DEFAULT_ACTION_REF,
+    packages_json: str = '["packages/hello"]',
 ) -> Path:
     if not name or not name.strip():
         raise InitRepoError("--name must be a nonempty string")
@@ -118,6 +197,19 @@ def init_repo(
         raise InitRepoError("--maintainer must be a nonempty string")
     if not url or not url.startswith("https://"):
         raise InitRepoError("--url must start with https://")
+    if not isinstance(action_ref, str) or not ACTION_REF_RE.match(action_ref):
+        raise InitRepoError(
+            "--action-ref must be a full 40-character lowercase hex commit SHA"
+        )
+    try:
+        parsed_packages = json.loads(packages_json)
+    except json.JSONDecodeError as exc:
+        raise InitRepoError(f"--packages must be a JSON array: {exc}") from None
+    if not isinstance(parsed_packages, list) or not all(
+        isinstance(item, str) and item for item in parsed_packages
+    ):
+        raise InitRepoError("--packages must be a JSON array of nonempty relative directories")
+    normalized_packages = json.dumps(parsed_packages, ensure_ascii=False)
 
     out = Path(out_dir)
     if out.exists():
@@ -158,6 +250,12 @@ def init_repo(
     wf_dir.mkdir(parents=True, exist_ok=True)
     (wf_dir / "validate.yml").write_text(VALIDATE_WORKFLOW, encoding="utf-8")
 
+    (out / ".github" / "workflows" / "publish.yml").write_text(
+        _build_publish_workflow(action_ref, normalized_packages),
+        encoding="utf-8",
+    )
+    (out / "CHANGELOG.md").write_text(_build_changelog_template(), encoding="utf-8")
+
     (out / "README.md").write_text(
         _build_readme(name.strip(), maintainer.strip(), desc, url.strip()),
         encoding="utf-8",
@@ -183,6 +281,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow scaffolding into a non-empty directory",
     )
+    parser.add_argument(
+        "--action-ref",
+        default=DEFAULT_ACTION_REF,
+        help="Full 40-hex commit SHA used to pin rootedetc/Nactopus in the caller workflow",
+    )
+    parser.add_argument(
+        "--packages",
+        default='["packages/hello"]',
+        help="JSON array of relative package directories for the generated publish workflow",
+    )
     return parser
 
 
@@ -196,6 +304,8 @@ def main(argv=None) -> int:
             description=args.description,
             url=args.url,
             force=args.force,
+            action_ref=args.action_ref,
+            packages_json=args.packages,
         )
     except (InitRepoError, OSError) as exc:
         print(f"init_repo: error: {exc}", file=sys.stderr)

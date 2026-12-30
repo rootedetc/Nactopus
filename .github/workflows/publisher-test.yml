@@ -1,0 +1,25 @@
+name: Publisher Tests
+
+on:
+  push:
+  pull_request:
+
+# Publisher tests never receive secrets and run with read-only permissions.
+# Releases are unsigned by default (no signing key required); local fixtures
+# cover unsigned multi-package releases, optional RSA-3072 signing, draft-only
+# uploads and a loopback fake GitHub API.
+permissions:
+  contents: read
+
+jobs:
+  publisher-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check Python availability
+        run: python3 --version
+      - name: Compile publisher tools
+        run: python3 -m py_compile tools/publish.py tools/init_repo.py tests/test_publish.py
+      - name: Run publisher tests (local fixture releases, unsigned and optional signing)
+        run: python3 -m unittest -v tests/test_publish.py
