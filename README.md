@@ -9,6 +9,40 @@ The **Official Nactopus Repository** comes preinstalled.
 
 > **Work in progress:** Nactopus is under active development and is not yet verified for vehicle installation.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/nactopus-tab-store.png" width="49%" alt="Nactopus Store tab in Applications">
+  <img src="docs/screenshots/nactopus-detail.png" width="49%" alt="Nactopus package detail view">
+</p>
+
+<details>
+<summary>Installed packages and update notifications</summary>
+
+<p align="center">
+  <img src="docs/screenshots/nactopus-installed.png" width="49%" alt="Installed tab with no packages installed">
+  <img src="docs/screenshots/nactopus-update-prompt.png" width="49%" alt="Example update prompt with Update Now and Skip for Now">
+</p>
+
+Nactopus checks for updates automatically at startup. You choose whether to install them. The emulator used simulated update data for this screenshot.
+
+</details>
+
+<details>
+<summary>Earlier 0.2.1 emulator UI: Sources, Add Source and Settings</summary>
+
+<p align="center">
+  <img src="docs/screenshots/nactopus-sources.png" width="49%" alt="Sources tab showing the official source and source controls">
+  <img src="docs/screenshots/nactopus-add-source.png" width="49%" alt="Add Source sheet with a repository URL field">
+</p>
+<p align="center">
+  <img src="docs/screenshots/nactopus-settings.png" width="49%" alt="Settings tab with repository and device information">
+</p>
+
+These are **earlier 0.2.1 emulator UI** screenshots captured before the first-release source-trust changes. No source submission was performed, and the update prompt is a simulated update prompt using simulated update data. They show layout only, not verified signature/trust behavior or on-device behavior. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for what has and has not been verified.
+
+</details>
+
 ## Before you start
 
 - A PSA NAC Wave 4 running `44.07.33.32` with root SSH access, for example via `open-my-nac` Wi-Fi at `192.168.4.2`.
