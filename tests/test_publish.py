@@ -429,7 +429,7 @@ class FakeGitHub:
                 if m and method == "GET":
                     tag = urllib.parse.unquote(m.group(1))
                     with fake.lock:
-                        rel = next((r for r in fake.releases if r["tag_name"] == tag), None)
+                        rel = next((r for r in fake.releases if r["tag_name"] == tag and not r["draft"]), None)
                         if rel is None:
                             self._send_json(404, {"message": "Not Found"})
                             return

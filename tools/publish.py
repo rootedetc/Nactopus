@@ -3598,6 +3598,13 @@ def _run_publish_inner(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         client = GitHubClient(api_url=api_url, token=token, owner=owner, repo=repo)
         login = client.authenticated_login()
         existing_release_target = client.release_by_tag(tag)
+        # GitHub's tag endpoint can omit drafts. Use the authenticated
+        # paginated listing before deciding that a new draft is needed.
+        if existing_release_target is None and not release_published:
+            matches = [r for r in client.list_releases() if r.get("tag_name") == tag]
+            if len(matches) > 1:
+                _fail(f"Multiple releases for tag {tag!r}; refusing ambiguous retry")
+            existing_release_target = matches[0] if matches else None
         if release_published:
             if existing_release_target is None:
                 _fail(f"--release-published requires an existing release for tag {tag!r}")
