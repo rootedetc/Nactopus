@@ -7,44 +7,13 @@
 Install Nactopus once on your PSA NAC Wave 4 (`44.07.33.32`), then install, configure and update homebrew apps and tweaks directly on your car screen.<br>
 The **Official Nactopus Repository** comes preinstalled.
 
+> **Work in progress:** Nactopus is under active development and is not yet verified for vehicle installation.
+
 ## Before you start
 
 - A PSA NAC Wave 4 running `44.07.33.32` with root SSH access, for example via `open-my-nac` Wi-Fi at `192.168.4.2`.
 - A PC or Mac with Python 3, Git and `ssh`. Keep internet access available for the first download.
 - Wi-Fi or a phone hotspot for the car to browse and install from the Store.
-
-## Option 1: Let your AI Agent install it (Copy & Paste)
-
-Paste this into Claude Code, Codex, Cursor, Antigravity or a similar coding agent.
-
-```text
-Install Nactopus on my NAC Wave 4 running 44.07.33.32.
-Clone https://github.com/rootedetc/Nactopus and enter the Nactopus folder.
-Ask whether my NAC IP differs from 192.168.4.2 and use my IP in both commands.
-Help me connect to the NAC's Wi-Fi, then run:
-python3 tools/deploy.py setup --host 192.168.4.2
-python3 tools/deploy.py status --host 192.168.4.2
-Never overwrite factory files. Stop on any error and explain what happened.
-After a successful install, remind me to reboot the NAC.
-```
-
-## Option 2: Manual Install (3 short steps)
-
-1. Clone the repository in a terminal.
-
-   ```sh
-   git clone https://github.com/rootedetc/Nactopus.git && cd Nactopus
-   ```
-
-2. Connect your computer to the NAC’s Wi-Fi and run setup. Add `--host <ip>` if the address differs from `192.168.4.2`.
-
-   ```sh
-   python3 tools/deploy.py setup --reboot
-   ```
-
-   Setup downloads missing tools, verifies the factory page and installs Nactopus. If the NAC’s Wi-Fi has no internet, run `python3 tools/fetch_deps.py` before switching networks.
-
-3. After reboot, open **Applications › Nactopus** using the bottom tab. Connect the car to Wi-Fi or a hotspot, tap **Refresh**, then browse and install packages. Add trusted community repositories under **Sources**.
 
 ## What you get
 
