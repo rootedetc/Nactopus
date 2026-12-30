@@ -924,6 +924,18 @@ class PublisherUnitTests(unittest.TestCase):
             "SHA256SUMS", "base-1.10.0.tar.gz", "hello-1.0.0.tar.gz",
             "nactopus.json",
         }
+        legacy = dict(assets_a)
+        metadata = json.loads(legacy["nactopus.json"])
+        metadata["repo"].update(official=True, verified=True)
+        args = dict(owner="owner", repo="repo", tag="v1.0.0", public_base="https://github.com")
+        legacy["nactopus.json"] = json.dumps(metadata).encode()
+        legacy.pop("SHA256SUMS")
+        legacy["SHA256SUMS"] = publish.build_checksums(legacy)
+        with self.assertRaises(publish.PublisherError):
+            publish.verify_asset_bundle(legacy, **args)
+        prior = publish.verify_asset_bundle(legacy, prior_release=True, **args)
+        self.assertEqual(prior["catalog"], json.loads(assets_a["nactopus.json"]))
+        self.assertFalse(prior["signed"])
         self.assertEqual(set(assets_a), expected_names)
         self.assertNotIn("nactopus.json.sig", assets_a)
         self.assertNotIn("publisher.pub", assets_a)

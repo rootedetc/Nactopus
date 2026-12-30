@@ -2283,6 +2283,7 @@ def verify_asset_bundle(
     tag: str,
     public_base: str,
     label: str = "release assets",
+    prior_release: bool = False,
 ) -> dict[str, Any]:
     asset_files = dict(files)
     required_meta = ("nactopus.json", "SHA256SUMS")
@@ -2335,6 +2336,12 @@ def verify_asset_bundle(
     repo_meta = catalog.get("repo")
     if not isinstance(repo_meta, dict):
         _fail(f"{label}: catalog repo metadata must be an object")
+    # Historical display flags never confer trust. Checksums above cover
+    # the original bytes, while only sanitized metadata reaches the builder.
+    if prior_release and not signed:
+        for flag in ("official", "verified"):
+            if flag in repo_meta and isinstance(repo_meta[flag], bool):
+                del repo_meta[flag]
     unknown_repo = set(repo_meta) - {"name", "description", "maintainer", "url"}
     if unknown_repo:
         _fail(f"{label}: unknown catalog repo field {sorted(unknown_repo)[0]!r}")
@@ -3110,7 +3117,7 @@ def fetch_prior_catalog(
             repo=repo,
             tag=tag_name,
             public_base=public_base,
-            label=f"prior release {tag_name}",
+            label=f"prior release {tag_name}", prior_release=True,
         )
         return release, info
     return None, None
@@ -3152,7 +3159,7 @@ def load_local_prior_assets(
         repo=repo,
         tag=tag,
         public_base=public_base,
-        label=f"prior assets {directory}",
+        label=f"prior assets {directory}", prior_release=True,
     )
     return tag, info
 
