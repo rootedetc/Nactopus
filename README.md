@@ -4,7 +4,7 @@
 
 # Nactopus
 
-Install Nactopus once on your PSA NAC Wave 4 (`44.07.33.32`), then install, configure and update homebrew apps and tweaks directly on your car screen.<br>
+Nactopus lets you install, configure and update homebrew apps and tweaks directly on your car screen. We’re targeting all firmware versions of PSA NAC Wave 3 and Wave 4.<br>
 The **Official Nactopus Repository** comes preinstalled.
 
 > **Work in progress:** Nactopus is under active development and is not yet verified for vehicle installation.
@@ -49,7 +49,7 @@ We're building a native installer for **Linux x86-64 (AppImage)**, **Windows x64
 
 ## Before you start
 
-- A PSA NAC Wave 4 running `44.07.33.32` with root SSH access, for example via `open-my-nac` Wi-Fi at `192.168.4.2`.
+- A PSA NAC Wave 3 or Wave 4 with authorized root SSH access. Compatibility depends on the exact firmware and hardware combination.
 - If you use the command-line tools, you’ll need Python 3.10 or newer, Git and `ssh`.
 - Wi-Fi or a phone hotspot for the car to browse and install from the Store.
 
@@ -65,6 +65,8 @@ We're building a native installer for **Linux x86-64 (AppImage)**, **Windows x64
 
 <details>
 <summary>Documentation, commands and tests</summary>
+
+Current emulator testing uses Wave 4 firmware `44.07.33.32`. Other builds still need validation.
 
 [Package specification](docs/PACKAGE_SPEC.md) · [Create packages](docs/CREATING_PACKAGES.md) · [Host a repository](docs/HOSTING_A_REPO.md) · [Architecture](ARCHITECTURE.md) · [Default sources](etc/sources.json)
 
