@@ -1,0 +1,24 @@
+id: configurable_utility
+name: Configurable Utility
+version: "1.0.0"
+author: Nactopus Examples
+description: Synthetic utility demonstrating reversible hooks and settings.
+category: utility
+firmware: ["44.07.33.32"]
+settings:
+  - key: enabled_feature
+    label: Enable feature
+    type: toggle
+    default: true
+  - key: level
+    label: Level
+    type: slider
+    min: 0
+    max: 10
+    step: 2
+    default: 4
+  - key: mode
+    label: Mode
+    type: select
+    options: ["Standard", "Wide"]
+    default: "Standard"

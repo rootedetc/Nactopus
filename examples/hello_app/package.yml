@@ -1,0 +1,10 @@
+id: hello_app
+name: Hello App
+version: "1.0.0"
+author: Nactopus Examples
+description: Show a synthetic local greeting in a QML entrypoint.
+category: app
+firmware: ["44.07.33.32"]
+entrypoint: payload/Main.qml
+settings:
+  - {key: friendly, label: Friendly greeting, type: toggle, default: true}

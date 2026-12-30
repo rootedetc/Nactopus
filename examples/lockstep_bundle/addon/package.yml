@@ -1,0 +1,12 @@
+id: addon
+name: Lockstep Addon
+version: "1.2.0"
+author: Nactopus Examples
+description: Synthetic addon pinned in lockstep with base 1.2.0.
+category: utility
+firmware: ["44.07.33.32"]
+depends:
+  - id: base
+    version: ">=1.2.0,<2.0.0"
+lockstep: ["base"]
+min_manager: "0.2.1"

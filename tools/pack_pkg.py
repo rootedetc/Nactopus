@@ -40,6 +40,11 @@ REQUIRED_FIELDS = ("id", "name", "author", "description", "version",
 CATEGORIES = ("app", "interface", "audio", "camera", "utility")
 HOOKS = ("install.sh", "enable.sh", "apply.sh", "disable.sh", "uninstall.sh")
 CATALOG_ONLY = ("payload_sha256", "example", "url")
+OPTIONAL_RICH_FIELDS = ("summary", "changelog", "screenshots", "icon_url")
+OPTIONAL_NEW_FIELDS = ("entrypoint", "depends", "lockstep", "min_manager")
+ALLOWED_MANIFEST_FIELDS = (
+    set(REQUIRED_FIELDS) | set(OPTIONAL_RICH_FIELDS) | set(OPTIONAL_NEW_FIELDS)
+)
 
 
 class PackageError(ValueError):
@@ -194,6 +199,9 @@ def validate_manifest(manifest, pkg_dir):
     for field in CATALOG_ONLY:
         if field in manifest:
             _fail(f"manifest must not contain catalog-only field {field!r}")
+    for field in manifest:
+        if field not in ALLOWED_MANIFEST_FIELDS:
+            _fail(f"manifest contains unknown field {field!r}")
 
     pkg_id = manifest["id"]
     if not isinstance(pkg_id, str) or not ID_RE.match(pkg_id):
@@ -202,8 +210,14 @@ def validate_manifest(manifest, pkg_dir):
         if not _nonempty_str(manifest[field]):
             _fail(f"manifest {field} must be a nonempty string")
     version = manifest["version"]
-    if not isinstance(version, str) or not VERSION_RE.match(version):
+    if not isinstance(version, str):
         _fail(f"manifest version {version!r} must be X.Y.Z (three decimal components)")
+    try:
+        from sdk.versions import VersionError, parse_version
+
+        parse_version(version)
+    except VersionError as exc:
+        _fail(f"manifest version: {exc}")
     if manifest["category"] not in CATEGORIES:
         _fail(f"manifest category {manifest['category']!r} must be one of "
               + "|".join(CATEGORIES))
@@ -235,6 +249,18 @@ def validate_manifest(manifest, pkg_dir):
               "(it is recomputed from payload/ when packing)")
     validate_settings_schema(manifest["settings_schema"])
     _validate_optional_metadata(manifest)
+    try:
+        from sdk.manifest import validate_optional_new_fields
+        from sdk.errors import SdkError
+
+        validate_optional_new_fields(
+            manifest,
+            source="manifest.json",
+            pkg_dir=pkg_dir,
+            require_sdk_app_entrypoint=False,
+        )
+    except SdkError as exc:
+        _fail(str(exc))
     return manifest
 
 
@@ -460,6 +486,31 @@ def pack_package(pkg_dir, out_path, url=None, index_path=None, write_manifest=Fa
         if not url or not url.startswith("https://") or len(url) <= 8 or " " in url:
             _fail("--update-index requires --url https://...")
         load_index(index_path)  # validate before writing anything
+
+    if (pkg_dir / "package.yml").exists() or (pkg_dir / "manifest.json").exists():
+        if (pkg_dir / "package.yml").exists():
+            try:
+                from sdk.archive import write_archive_atomic
+                from sdk.build import compile_package as sdk_compile_package
+                from sdk.errors import SdkError
+
+                if write_manifest:
+                    _fail("--write-manifest is not supported for package.yml sources")
+                compiled = sdk_compile_package(pkg_dir)
+            except SdkError as exc:
+                _fail(str(exc))
+            write_archive_atomic(out_path, compiled.archive_bytes)
+            entry = build_catalog_entry(
+                compiled.manifest,
+                compiled.payload_sha256,
+                compiled.archive_sha256,
+                url,
+            )
+            if index_path is not None:
+                update_index(index_path, entry)
+            return entry
+    else:
+        _fail(f"package directory does not exist or is missing a manifest: {pkg_dir}")
 
     dirs, files = collect_entries(pkg_dir)
     if sum(path.stat().st_size for path in files.values()) > MAX_UNCOMPRESSED_BYTES:

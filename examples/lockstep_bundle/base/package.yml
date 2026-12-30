@@ -1,0 +1,7 @@
+id: base
+name: Lockstep Base
+version: "1.2.0"
+author: Nactopus Examples
+description: Synthetic base package for a two-package lockstep bundle.
+category: utility
+firmware: ["44.07.33.32"]
