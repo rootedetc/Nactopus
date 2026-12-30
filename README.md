@@ -43,10 +43,14 @@ These are **earlier 0.2.1 emulator UI** screenshots captured before the first-re
 
 </details>
 
+## Desktop installer
+
+We're building a native installer for **Linux x86-64 (AppImage)**, **Windows x64 (.exe)** and **macOS on Apple silicon (.app in a .dmg)**. These installers are still in development.
+
 ## Before you start
 
 - A PSA NAC Wave 4 running `44.07.33.32` with root SSH access, for example via `open-my-nac` Wi-Fi at `192.168.4.2`.
-- A PC or Mac with Python 3, Git and `ssh`. Keep internet access available for the first download.
+- If you use the command-line tools, you’ll need Python 3.10 or newer, Git and `ssh`.
 - Wi-Fi or a phone hotspot for the car to browse and install from the Store.
 
 ## What you get
