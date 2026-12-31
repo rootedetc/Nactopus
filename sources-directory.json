@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "official",
+      "name": "Nactopus Demo Source",
+      "author": "rootedetc",
+      "description": "Official Nactopus showcase repository with demo apps, utilities and reference packages for community publishers.",
+      "url": "https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json",
+      "homepage": "https://github.com/rootedetc/nactopus-demo-source",
+      "tags": ["official", "apps", "demo"]
+    }
+  ]
+}
