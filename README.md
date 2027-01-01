@@ -70,11 +70,23 @@ Windows and Linux installers still need testing on those platforms. If you run i
 
 ## Credits
 
-Nactopus builds on ideas, research, and patterns from these projects and people:
+Nactopus builds on research, tools, and patterns from the PSA NAC community and open-source ecosystem.
 
-- **[nac-garage](https://github.com/bogdancraciun67/nac-garage)** — the Applications menu overlay, boot rescue and recovery approach, deployment conventions, and native UiKit/ambiance interface patterns.
-- **[nactwin](https://github.com/lloesche/nactwin)** — Wave 2 NAC research and boot, connectivity, and compatibility observations. These are reference notes; Wave 4 emulator evidence is recorded separately and physical behavior remains unverified.
-- **Third-party libraries and tools** — Rust, GPUI, Longbridge GPUI Kit, Lucide icons, and the static `curl`, `jq`, and CA bundle runtime dependencies. See [desktop/THIRD_PARTY_NOTICES.md](desktop/THIRD_PARTY_NOTICES.md) for the full notices.
+<details>
+<summary>View credits and acknowledgements</summary>
+
+- **[nac-garage](https://github.com/bogdancraciun67/nac-garage)** by bogdancraciun67 — the Applications menu overlay, boot rescue and recovery approach, deployment conventions (`deploy.py`), icon tile sizing, `file://` XHR IPC pattern, and native UiKit/ambiance interface patterns.
+- **[nactwin](https://github.com/lloesche/nactwin)** by lloesche — Wave 2 NAC research and boot, connectivity, and compatibility reference notes.
+- **[open-my-nac](https://github.com/ludwig-v/open-my-nac)** by ludwig-v, building on **[psa-nac-usbserial-overflow](https://github.com/jcmfernandes/psa-nac-usbserial-overflow)** by jcmfernandes — root and SSH access to PSA NAC head units, without which none of this would be possible. Also ludwig-v's **[psa-nac-firmware-reverse-engineering](https://github.com/ludwig-v/psa-nac-firmware-reverse-engineering)** for Continental OVIP firmware research.
+- **[psa-nac-emulator](https://github.com/DrumSlayers/psa-nac-emulator)** by DrumSlayers and **[psa_NAC-emulator](https://github.com/mxtpasontop/psa_NAC-emulator)** by mxtpasontop — emulated NAC environments used to test UI, install/update flows, and capture screenshots.
+- **[nachmi](https://github.com/RWL-Dittrich/nachmi)** by RWL-Dittrich — showed that custom native pages are possible on PSA NAC.
+- **[psa-nac-toolbox](https://github.com/morcibacsi/psa-nac-toolbox)** by morcibacsi — reference for interacting with NAC services, opening custom screens, backups, and SSH tooling.
+- **[PSA-RE](https://github.com/prototux/PSA-RE)** by prototux and contributors (Apache 2.0) — PSA electronics architecture and message reverse engineering.
+- **[nac_unchained](https://github.com/Omelnyk55/nac_unchained)** by Omelnyk55 — NAC add-on and modding ecosystem reference.
+- **[AugmentedNacWave4](https://github.com/smeukinou/AugmentedNacWave4)** by smeukinou — Wave 4 enhancement research.
+- **Third-party libraries and runtime dependencies** — Rust, GPUI, Longbridge GPUI Kit, Lucide icons, [`jq`](https://github.com/jqlang/jq), static [`curl`](https://github.com/moparisthebest/static-curl), and the Mozilla CA bundle from [curl.se](https://curl.se/docs/caextract.html). See [desktop/THIRD_PARTY_NOTICES.md](desktop/THIRD_PARTY_NOTICES.md) for the full notices.
+
+</details>
 
 ## License
 
