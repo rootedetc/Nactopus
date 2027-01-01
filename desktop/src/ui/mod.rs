@@ -1149,20 +1149,16 @@ impl InstallerApp {
             ),
             Step::Connect => match c.connect.phase {
                 ConnectPhase::Idle => (
-                    "Connect and verify".into(),
-                    "Verify the fingerprint before sharing a password or key.".into(),
+                    "Connect to your NAC".into(),
+                    "Sign in to your NAC over Wi-Fi.".into(),
                 ),
                 ConnectPhase::ProbingIdentity => (
                     "Connecting to your NAC…".into(),
-                    "Reading the fingerprint before any password or key is sent.".into(),
-                ),
-                ConnectPhase::FirstUseTrust => (
-                    "Verify your NAC".into(),
-                    "Compare the fingerprint before any password or key is sent.".into(),
+                    "Checking connection to your NAC.".into(),
                 ),
                 ConnectPhase::AwaitingCredentials => (
                     "Sign in to your NAC".into(),
-                    "The fingerprint was checked. Choose how to sign in.".into(),
+                    "Choose how to sign in to your NAC.".into(),
                 ),
                 ConnectPhase::Authenticating => (
                     "Signing in…".into(),
@@ -1586,10 +1582,6 @@ impl InstallerApp {
             }
             PrimaryKind::FindConnect => {
                 let effects = self.controller.find_confirm_connect();
-                self.apply_and_sync(effects, window, cx);
-            }
-            PrimaryKind::ConfirmTrust => {
-                let effects = self.controller.confirm_first_use_trust();
                 self.apply_and_sync(effects, window, cx);
             }
             PrimaryKind::ReplaceKey => {
@@ -2256,11 +2248,6 @@ impl InstallerApp {
                 PrimaryKind::FindConnect,
             ),
             Step::Connect => match c.connect.phase {
-                ConnectPhase::FirstUseTrust => (
-                    "Confirm fingerprint and continue".into(),
-                    c.connect.trust_compared && c.connect.host_key.is_some(),
-                    PrimaryKind::ConfirmTrust,
-                ),
                 ConnectPhase::HostKeyChanged => (
                     "Verify and replace saved key…".into(),
                     true,
@@ -2351,7 +2338,6 @@ pub(crate) enum PrimaryKind {
     None,
     PrepareContinue,
     FindConnect,
-    ConfirmTrust,
     ReplaceKey,
     Authenticate,
     RetryProbe,
@@ -2455,12 +2441,14 @@ pub fn run_gui() {
                                     host: "192.168.1.42".into(),
                                     port: 22,
                                 });
-                                app.controller.connect.phase = ConnectPhase::FirstUseTrust;
-                                app.controller.connect.host_key = Some(crate::model::HostKey {
+                                app.controller.connect.phase = ConnectPhase::AwaitingCredentials;
+                                let preview_key = crate::model::HostKey {
                                     algorithm: "ssh-ed25519".into(),
                                     fingerprint: "SHA256:example-preview-fingerprint-not-a-real-key".into(),
                                     public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePreviewKey".into(),
-                                });
+                                };
+                                app.controller.connect.host_key = Some(preview_key.clone());
+                                app.controller.connect.pinned_key = Some(preview_key);
                                 app.controller.target = Some(crate::controller::TargetStrip {
                                     address: "192.168.1.42:22".into(),
                                     fingerprint: "SHA256:example-preview-fingerprint".into(),

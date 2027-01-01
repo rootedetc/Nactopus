@@ -644,7 +644,7 @@ fn render_connect(
     let (hero_title, hero_sub, hero_tone, animate) = match phase {
         ConnectPhase::ProbingIdentity => (
             "Connecting to your NAC…",
-            format!("Reading the fingerprint from {endpoint_display}"),
+            format!("Connecting to {endpoint_display}"),
             Tone::Info,
             true,
         ),
@@ -654,15 +654,9 @@ fn render_connect(
             Tone::Info,
             true,
         ),
-        ConnectPhase::FirstUseTrust => (
-            "Verify your NAC",
-            format!("First time connecting to {endpoint_display}"),
-            Tone::Warning,
-            false,
-        ),
         ConnectPhase::AwaitingCredentials => (
             "Sign in to your NAC",
-            format!("Fingerprint checked · {endpoint_display}"),
+            endpoint_display.clone(),
             Tone::Info,
             false,
         ),
@@ -709,56 +703,6 @@ fn render_connect(
     ));
 
     match phase {
-        ConnectPhase::FirstUseTrust => {
-            if let Some(key) = &host_key {
-                col = col.child(body(
-                    p,
-                    "This is the SSH host key for your NAC. Trust it on first connection (or compare it with your SSH setup note if you have one). No password or key has been sent.",
-                ));
-                col = col.child(
-                    card(p)
-                        .w_full()
-                        .p(px(16.))
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.text_secondary)
-                                        .child("Key type"),
-                                )
-                                .child(status_pill(p, key.algorithm.clone(), Tone::Neutral)),
-                        )
-                        .child(section_heading(p, "Fingerprint"))
-                        .child(
-                            div()
-                                .px(px(12.))
-                                .py(px(10.))
-                                .rounded(px(8.))
-                                .bg(p.bg_neutral_subtle)
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(p.text_primary)
-                                .child(key.fingerprint.clone()),
-                        )
-                        .child(
-                            Checkbox::new("trust-compare")
-                                .label("I compared this fingerprint and it matches")
-                                .checked(app.controller.connect.trust_compared)
-                                .on_change(cx.listener(|this, checked, _, cx| {
-                                    this.controller.set_connect_trust_checkbox(*checked);
-                                    cx.notify();
-                                })),
-                        ),
-                );
-            }
-        }
         ConnectPhase::AwaitingCredentials => {
             let auth = app.controller.connect.auth_choice.clone();
             let identities = app.controller.connect.agent_identities.clone();

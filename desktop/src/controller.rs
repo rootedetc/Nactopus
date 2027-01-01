@@ -95,7 +95,6 @@ impl Default for FindState {
 pub enum ConnectPhase {
     Idle,
     ProbingIdentity,
-    FirstUseTrust,
     AwaitingCredentials,
     Authenticating,
     Connected,
@@ -108,8 +107,7 @@ impl ConnectPhase {
     pub fn label(self) -> &'static str {
         match self {
             ConnectPhase::Idle => "Not connected",
-            ConnectPhase::ProbingIdentity => "Connecting and reading host key",
-            ConnectPhase::FirstUseTrust => "Compare the host key fingerprint",
+            ConnectPhase::ProbingIdentity => "Connecting to NAC",
             ConnectPhase::AwaitingCredentials => "Choose how to authenticate",
             ConnectPhase::Authenticating => "Authenticating and identifying",
             ConnectPhase::Connected => "Connected read-only",
@@ -128,7 +126,6 @@ pub struct ConnectState {
     pub probe_run_id: Option<String>,
     pub host_key: Option<HostKey>,
     pub pinned_key: Option<HostKey>,
-    pub trust_compared: bool,
     pub auth_choice: Option<AuthChoice>,
     pub auth_error: Option<WorkerError>,
     pub error: Option<WorkerError>,
@@ -148,7 +145,6 @@ impl Default for ConnectState {
             probe_run_id: None,
             host_key: None,
             pinned_key: None,
-            trust_compared: false,
             auth_choice: None,
             auth_error: None,
             error: None,
@@ -919,33 +915,6 @@ impl Controller {
     // Step 3: Connect
     // ------------------------------------------------------------------
 
-    pub fn set_connect_trust_checkbox(&mut self, value: bool) {
-        self.connect.trust_compared = value;
-    }
-
-    pub fn confirm_first_use_trust(&mut self) -> Vec<Effect> {
-        if self.connect.phase != ConnectPhase::FirstUseTrust || !self.connect.trust_compared {
-            return vec![];
-        }
-        let (endpoint, key) = match (&self.connect.endpoint, &self.connect.host_key) {
-            (Some(e), Some(k)) if validate_host_key(k).is_ok() && self.connect.pinned_key.is_none() => {
-                (e.clone(), k.clone())
-            }
-            _ => return vec![],
-        };
-        self.connect.pinned_key = Some(key.clone());
-        self.connect.phase = ConnectPhase::AwaitingCredentials;
-        self.connect.trust_compared = false;
-        self.connect.notice = Some("Host key pinned for this address.".into());
-        self.update_target_strip_key(&key);
-        self.log_info("connect", "host key pinned");
-        vec![Effect::PinHostKey {
-            endpoint,
-            key,
-            replace: false,
-        }]
-    }
-
     pub fn request_replace_host_key(&mut self) -> Vec<Effect> {
         if self.connect.phase != ConnectPhase::HostKeyChanged {
             return vec![];
@@ -976,7 +945,6 @@ impl Controller {
         self.connect.host_key = Some(new_key.clone());
         self.connect.phase = ConnectPhase::AwaitingCredentials;
         self.connect.auth_error = None;
-        self.connect.trust_compared = false;
         self.connect.notice = Some(
             "Pinned host key deliberately replaced after separate re-verification.".into(),
         );
@@ -2149,12 +2117,19 @@ impl Controller {
                         self.log_error("connect", "host_key_changed");
                     }
                     None => {
-                        self.connect.pinned_key = None;
-                        self.connect.phase = ConnectPhase::FirstUseTrust;
-                        self.connect.trust_compared = false;
-                        self.connect.notice = Some(
-                            "Compare this fingerprint with the NAC using an independent channel before continuing.".into(),
-                        );
+                        // Quiet Trust On First Use (TOFU): automatically pin the presented
+                        // host key on first connection and proceed straight to sign-in.
+                        self.connect.pinned_key = Some(key.clone());
+                        self.connect.phase = ConnectPhase::AwaitingCredentials;
+                        self.connect.notice = None;
+                        self.log_info("connect", "host key pinned on first use");
+                        if let Some(endpoint) = self.connect.endpoint.clone() {
+                            return vec![Effect::PinHostKey {
+                                endpoint,
+                                key,
+                                replace: false,
+                            }];
+                        }
                     }
                 }
             }

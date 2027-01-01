@@ -109,7 +109,7 @@ fn to_find_ready(c: &mut Controller) {
     assert_eq!(c.step, Step::Find);
 }
 
-fn probe_ok(c: &mut Controller, pinned: Option<HostKey>) -> (String, Endpoint) {
+fn probe_ok(c: &mut Controller, pinned: Option<HostKey>) -> (String, Endpoint, Vec<Effect>) {
     let effects = c.manual_set_host("192.168.4.2");
     let _ = effects;
     let effects = c.find_confirm_connect();
@@ -124,7 +124,7 @@ fn probe_ok(c: &mut Controller, pinned: Option<HostKey>) -> (String, Endpoint) {
         .expect("probe effect");
     assert_eq!(c.step, Step::Connect);
     assert_eq!(c.connect.phase, ConnectPhase::ProbingIdentity);
-    c.apply_worker_event(WorkerEvent {
+    let probe_effects = c.apply_worker_event(WorkerEvent {
         run_id: run_id.clone(),
         seq: 2,
         payload: WorkerEventPayload::HostKeyProbed {
@@ -132,13 +132,11 @@ fn probe_ok(c: &mut Controller, pinned: Option<HostKey>) -> (String, Endpoint) {
             pinned,
         },
     });
-    (run_id, endpoint)
+    (run_id, endpoint, probe_effects)
 }
 
 fn connect_root(c: &mut Controller) -> (String, Endpoint) {
-    let (_, endpoint) = probe_ok(c, None);
-    c.set_connect_trust_checkbox(true);
-    let effects = c.confirm_first_use_trust();
+    let (_, endpoint, effects) = probe_ok(c, None);
     assert!(effects.iter().any(|e| matches!(e, Effect::PinHostKey { replace: false, .. })));
     assert_eq!(c.connect.phase, ConnectPhase::AwaitingCredentials);
     c.set_connect_auth_choice(AuthChoice::Password);
@@ -231,17 +229,10 @@ fn full_fresh_happy_path_and_no_secret_leaks() {
     c.set_connect_auth_choice(AuthChoice::Password);
     assert!(c.connect_authenticate(Some(Zeroizing::new("secret-pass-123".into()))).is_empty());
 
-    let (_, _) = probe_ok(&mut c, None);
-    assert_eq!(c.connect.phase, ConnectPhase::FirstUseTrust);
-    c.set_connect_auth_choice(AuthChoice::Password);
-    assert!(c.connect_authenticate(Some(Zeroizing::new("secret-pass-123".into()))).is_empty());
-    // Trust requires the independent comparison checkbox.
-    assert!(c.confirm_first_use_trust().is_empty());
-    c.set_connect_trust_checkbox(true);
-    let effects = c.confirm_first_use_trust();
+    let (_, _, effects) = probe_ok(&mut c, None);
+    // First connection automatically pins the host key (TOFU) and moves straight to credentials.
     assert!(matches!(effects[0], Effect::PinHostKey { replace: false, .. }));
-    // Double click trust is a no-op.
-    assert!(c.confirm_first_use_trust().is_empty());
+    assert_eq!(c.connect.phase, ConnectPhase::AwaitingCredentials);
 
     c.set_connect_auth_choice(AuthChoice::Password);
     let effects = c.connect_authenticate(Some(Zeroizing::new("secret-pass-123".into())));
@@ -405,10 +396,9 @@ fn host_key_change_blocks_until_explicit_replacement() {
     let mut c = Controller::new();
     to_find_ready(&mut c);
     let old = host_key(OTHER_KEY);
-    let (_, _) = probe_ok(&mut c, Some(old.clone()));
+    let (_, _, effects) = probe_ok(&mut c, Some(old.clone()));
+    assert!(effects.is_empty());
     assert_eq!(c.connect.phase, ConnectPhase::HostKeyChanged);
-    assert!(!c.connect.trust_compared);
-    assert!(c.confirm_first_use_trust().is_empty());
     c.set_connect_auth_choice(AuthChoice::Password);
     assert!(c.connect_authenticate(Some(Zeroizing::new("secret".into()))).is_empty());
     c.request_replace_host_key();
@@ -428,8 +418,7 @@ fn non_root_stops_without_escalation_and_setup_evidence_is_separate() {
     let mut c = Controller::new();
     to_find_ready(&mut c);
     probe_ok(&mut c, None);
-    c.set_connect_trust_checkbox(true);
-    c.confirm_first_use_trust();
+    assert_eq!(c.connect.phase, ConnectPhase::AwaitingCredentials);
     c.set_connect_auth_choice(AuthChoice::Password);
     let effects = c.connect_authenticate(Some(Zeroizing::new("secret".into())));
     let run_id = match &effects[0] {
@@ -732,7 +721,7 @@ fn resume_after_boot(boot: &str) -> Controller {
     c.resume_receipt(receipt);
     assert_eq!(c.step, Step::Find);
     // Wrong pin does not resume.
-    let (_, _) = probe_ok(&mut c, Some(host_key(OTHER_KEY)));
+    let (_, _, _) = probe_ok(&mut c, Some(host_key(OTHER_KEY)));
     assert_eq!(c.connect.phase, ConnectPhase::HostKeyChanged);
     // Changing address resets; then use the matching pin.
     c.connect_change_address();
