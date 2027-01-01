@@ -4,7 +4,7 @@
 
 The wizard installs the manager on one stationary, user-owned NAC with existing authorized root SSH. It runs locally as a standard desktop user, never provisions access or changes firmware, and includes no account, telemetry, background discovery, remote service or automatic reboot.
 
-- See [desktop/README.md](../desktop/README.md) for build and run commands.
+- Build scripts and packaging targets live in `desktop/packaging/` and `.github/workflows/desktop.yml`.
 - The [archived first-release contract](archive/FIRST_RELEASE.md#reviewed-contract-amendments-take-precedence) documents the original payload amendments.
 - This document establishes no tested physical hardware or signed/notarized public desktop release.
 

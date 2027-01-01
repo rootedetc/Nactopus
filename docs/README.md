@@ -7,7 +7,6 @@ Start here to find the right guide for your role.
 ### Users / Car owners
 - [Operations](OPERATIONS.md) — installation, reinstall, recovery, and removal
 - [Sources, discovery, and trust](SOURCES.md) — checking sources, publisher verification, and curated discovery
-- [Desktop installer](../desktop/README.md) — native installer guide and platform packaging status
 
 ### Package authors
 - [Creating packages](CREATING_PACKAGES.md) — end-to-end guide to building and testing packages
@@ -36,6 +35,5 @@ Start here to find the right guide for your role.
 | Package manifest & format | [PACKAGE_SPEC.md](PACKAGE_SPEC.md) |
 | Building a package | [CREATING_PACKAGES.md](CREATING_PACKAGES.md) |
 | Hosting a package repo | [HOSTING_A_REPO.md](HOSTING_A_REPO.md) |
-| Desktop installer usage | [../desktop/README.md](../desktop/README.md) |
 | System architecture | [../ARCHITECTURE.md](../ARCHITECTURE.md) |
 | Version history | [../CHANGELOG.md](../CHANGELOG.md) |

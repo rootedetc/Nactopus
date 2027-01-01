@@ -85,8 +85,6 @@ A separate native installer is being developed for a stationary, user-owned NAC 
 
 Windows and Linux installers still need testing on those platforms. If you run into trouble, [open an issue](https://github.com/rootedetc/Nactopus/issues/new) with your OS version, the step that failed, and any error message. Remove personal details before posting.
 
-[Desktop installer documentation](desktop/README.md)
-
 ## More documentation
 
 [Documentation index](docs/README.md) · [Installation, reinstall, recovery, and removal](docs/OPERATIONS.md) · [Changelog](CHANGELOG.md) · [Architecture](ARCHITECTURE.md) · [System services](system/README.md) · [UI guide](ui/README.md) · [Daemon contract](daemon/README.md) · [Examples](examples/README.md)
