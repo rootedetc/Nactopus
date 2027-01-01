@@ -2,19 +2,24 @@
 
 Architecture contracts for Wave 4 `44.07.33.32`. Confirm the paths, IPC permissions, launcher placement and boot ordering on each supported build before deployment. Only `44.07.33.32` is the documented firmware target; host tests and emulator screenshots never establish vehicle compatibility. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for verified local evidence and open gaps.
 
-```text
-Applications › Nactopus (default --tile tab; optional --tile connectivity | --tile vehicle)
-  ui/  Qt Quick pages (Store, Installed, Sources, Settings, My Apps/AppHost)
-       + UpdatePromptDialog.qml + fault-isolated UpdateNotifier.qml
-   ↕   /tmp/nactopus IPC (validated requests, snapshots, last_result, plans, RAM media cache)
-  daemon/  nactopusd.sh poll loop + serialized worker + media worker (media.lock)
-           sources.sh (normalize, fetch, verify, enrich rows) + resolve.jq (dependency planner)
-           ── HTTPS (bounded static curl) ── official/third-party nactopus.json,
-              legacy index.json, archives, nactopus-release.json
-   ↕   minimal persistent /opt/nactopus registry & config (no NAND backups or logs)
-  system/  systemd units, bind mounts, independent rescue, recoverable --reinstall code swap
-  tools/   nactopus.py SDK (strict YAML subset) + publish.py composite GitHub publisher
-           + build_release.py (manager release manifest, separate from package catalogs)
+```mermaid
+flowchart TB
+    HMI["Applications › Nactopus<br/>(default --tile tab; optional --tile connectivity | --tile vehicle)"]
+    UI["ui/<br/>Qt Quick pages (Store, Installed, Sources, Settings, My Apps / AppHost)<br/>+ UpdatePromptDialog.qml + fault-isolated UpdateNotifier.qml"]
+    IPC["/tmp/nactopus IPC (RAM tmpfs)<br/>validated requests, snapshots, last_result, plans, media cache"]
+    DAEMON["daemon/<br/>nactopusd.sh poll loop + serialized worker + media worker (media.lock)<br/>sources.sh (normalize, fetch, verify, enrich) + resolve.jq (planner)"]
+    HTTPS["HTTPS (bounded static curl)<br/>nactopus.json, legacy index.json, archives, nactopus-release.json"]
+    NAND["/opt/nactopus (minimal persistent NAND)<br/>registry, config, keys, packages (no backups or logs)"]
+    SYS["system/<br/>systemd units, bind mounts, independent rescue,<br/>recoverable --reinstall code swap"]
+    TOOLS["tools/ (host & CI)<br/>nactopus.py SDK (strict YAML) + publish.py GitHub publisher<br/>+ build_release.py (manager release manifest)"]
+
+    HMI --> UI
+    UI <--> IPC
+    IPC <--> DAEMON
+    DAEMON <--> HTTPS
+    DAEMON <--> NAND
+    SYS --> NAND
+    TOOLS -. builds & publishes .-> HTTPS
 ```
 
 ## Minimal storage use
