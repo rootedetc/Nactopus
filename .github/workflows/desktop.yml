@@ -172,7 +172,10 @@ jobs:
       - name: Install pinned Inno Setup (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: choco install innosetup --version=6.3.2 -y --no-progress
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --version=6.3.2 -y --no-progress
+          }
       - name: Import Windows signing certificate (optional)
         if: runner.os == 'Windows' && env.WINDOWS_CERT_PFX_BASE64 != ''
         shell: pwsh
