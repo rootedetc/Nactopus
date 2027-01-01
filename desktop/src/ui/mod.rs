@@ -137,7 +137,7 @@ impl InstallerApp {
         let password_input = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Session only — never stored")
+                .placeholder("Leave blank if not set")
                 .default_value("")
         });
         let key_path_input = cx.new(|cx| {

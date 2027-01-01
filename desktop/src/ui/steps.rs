@@ -730,7 +730,7 @@ fn render_connect(
                 )
                 .child(hint(
                     p,
-                    "Enter the root password for your NAC. Used for this session only — never saved to disk.",
+                    "Used for this session only.",
                 ));
             if let Some(err) = &auth_error {
                 auth_card = auth_card.child(notice_box(
