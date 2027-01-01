@@ -1,6 +1,6 @@
 # Nactopus UI (`ui/`)
 
-Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store. The bundled screenshots under `docs/screenshots/` are current 0.1.0 emulator/fixture captures with provenance documented in `docs/RELEASE_EVIDENCE.md`; they prove layout only, not target behavior.
+Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store. The bundled screenshots under `docs/screenshots/` are emulator/fixture captures; they prove layout only, not target behavior.
 
 ## Structure
 
@@ -79,6 +79,6 @@ The generation covers every regular package file plus the manifest and entrypoin
 
 ## Notes for verification
 
-- Static host checks (`tests/test_ui.js`, `tests/acceptance/`, `tests/test_launcher.py`) cannot execute target Qt or prove its component-cache keying, touch/focus/translation behavior. Real target Qt relative imports before/after an in-process app update, mirror readability, RAM/lease cleanup, long translations, broken images, rapid taps, scrolling versus selection, sheet stacking, back navigation, focus restoration, launch offline and return without HMI restart remain **unverified** until exercised on a supported emulator/device and recorded separately in `docs/RELEASE_EVIDENCE.md`.
+- Static host checks (`tests/test_ui.js`, `tests/acceptance/`, `tests/test_launcher.py`) cannot execute target Qt or prove its component-cache keying, touch/focus/translation behavior. Real target Qt relative imports before/after an in-process app update, mirror readability, RAM/lease cleanup, long translations, broken images, rapid taps, scrolling versus selection, sheet stacking, back navigation, focus restoration, launch offline and return without HMI restart remain **unverified** until exercised on a supported emulator/device.
 - Metadata and descriptions are rendered as plain text; never render untrusted catalog text as rich text or URLs as executable actions.
 - My Apps and app entries execute trusted local QML with the manager's privileges; signing authenticates a publisher and provides no sandbox.
