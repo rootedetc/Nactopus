@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nactopus Installer
+Comment=Desktop installer for Nactopus on a stationary, user-owned NAC
+Exec=nactopus-installer
+Icon=nactopus-installer
+Terminal=false
+Categories=Utility;System;
+StartupWMClass=design.nactopus.NactopusInstaller
+X-AppImage-Version=0.1.0

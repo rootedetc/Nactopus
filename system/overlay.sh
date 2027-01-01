@@ -1,9 +1,60 @@
 #!/bin/sh
 # Manifest: stock-md5 changed-md5 relative-stock-path relative-page-path [program unit].
 set -eu
+# Locate an executable on PATH without the command builtin (missing in BusyBox 1.21.1 ash).
+# Handles empty PATH segments as "." and preserves caller's IFS and globbing state.
+find_cmd() {
+    case "$1" in
+        */*)
+            [ -f "$1" ] && [ -x "$1" ] || return 1
+            printf '%s\n' "$1"
+            return 0
+            ;;
+    esac
+    _fc_old_ifs=${IFS-}
+    _fc_ifs_set=${IFS+x}
+    _fc_noglob=0
+    case $- in *f*) _fc_noglob=1 ;; esac
+    _fc_path=${PATH-}
+    if [ -z "$_fc_path" ]; then
+        _fc_path=.
+    else
+        case $_fc_path in *:) _fc_path="${_fc_path}." ;; esac
+    fi
+    IFS=:
+    set -f
+    for _fc_dir in $_fc_path; do
+        [ -n "$_fc_dir" ] || _fc_dir=.
+        if [ -f "$_fc_dir/$1" ] && [ -x "$_fc_dir/$1" ]; then
+            if [ "$_fc_ifs_set" = x ]; then
+                IFS=$_fc_old_ifs
+            else
+                unset IFS
+            fi
+            if [ "$_fc_noglob" -eq 0 ]; then set +f; fi
+            printf '%s\n' "$_fc_dir/$1"
+            return 0
+        fi
+    done
+    if [ "$_fc_ifs_set" = x ]; then
+        IFS=$_fc_old_ifs
+    else
+        unset IFS
+    fi
+    if [ "$_fc_noglob" -eq 0 ]; then set +f; fi
+    return 1
+}
+
+has_cmd() {
+    find_cmd "$1" >/dev/null 2>&1
+}
+
 ROOT=${NACTOPUS_ROOT:-}
 BASE=$ROOT/opt/nactopus
 UI=$ROOT/mnt/mmc_ovip/media/datastore/ui/HMIApplications
+if [ ! -d "$UI" ] && [ -d "$ROOT/media/datastore/ui/HMIApplications" ]; then
+    UI=$ROOT/media/datastore/ui/HMIApplications
+fi
 MANIFEST=$BASE/pages/pages.txt
 RUN=$ROOT/run/nactopus
 PROC=${NACTOPUS_PROC:-/proc}
@@ -43,7 +94,7 @@ valid_hash() { case $1 in *[!0-9a-f]*|'') return 1;; esac; [ "${#1}" -eq 32 ]; }
 wait_for_folders() {
     # Wait up to 10s for /opt/nactopus manifest and HMIApplications directory.
     i=0
-    if command -v usleep >/dev/null 2>&1; then
+    if has_cmd usleep; then
         while [ "$i" -lt 20 ] && { [ ! -e "$MANIFEST" ] || [ ! -d "$UI" ]; }; do
             i=$((i + 1))
             usleep 500000

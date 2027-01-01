@@ -2,12 +2,22 @@
   "schema_version": 1,
   "sources": [
     {
-      "id": "official",
-      "name": "Official Nactopus Repository",
-      "url": "https://raw.githubusercontent.com/rootedetc/nactopus-official-repo/main/index.json",
+      "id": "nactopus",
+      "name": "Nactopus",
+      "url": "https://github.com/rootedetc/Nactopus/releases/latest/download/nactopus-release.json",
       "official": true,
-      "verified": true,
-      "enabled": true
+      "enabled": true,
+      "removable": false,
+      "kind": "self_update"
+    },
+    {
+      "id": "official",
+      "name": "Nactopus Demo Source",
+      "url": "https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json",
+      "official": true,
+      "enabled": true,
+      "trusted_unsigned": true,
+      "removable": true
     }
   ]
 }

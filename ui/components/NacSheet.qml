@@ -10,7 +10,7 @@ Item {
     property string warning                       // in orange, below the text
     property var buttons: []                      // names, from left to right
     property bool busy: false                     // something is being done: no buttons, "One moment"
-    readonly property real u: height / 533
+    readonly property real u: height > 0 ? height / 533 : 1
     signal chosen(int number)
     anchors.fill: parent
 

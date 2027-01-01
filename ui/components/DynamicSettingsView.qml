@@ -12,7 +12,7 @@ Item {
     visible: pkg !== null
 
     property var pkg: null
-    property real u: height / 631
+    property real u: height > 0 ? height / 631 : 1
     property var draftValues: ({})
     property string loadedPkgId: ""
     property int draftRevision: 0
@@ -20,9 +20,115 @@ Item {
     property bool busy: false
     property bool daemonOnline: true
     property string feedback: ""
+    property var resetKeys: []
+    property bool resetApproved: false
+    readonly property bool resetPending: resetKeys.length > 0
+    readonly property string resetNotice: resetMessage()
 
     signal backRequested()
     signal saveRequested(string pkgId, var values, int revision)
+
+    function schemaFields() {
+        var schema = (pkg && pkg.settings_schema) ? pkg.settings_schema : []
+        var fields = []
+        if (!Array.isArray(schema)) return fields
+        for (var i = 0; i < schema.length; i++) {
+            var field = schema[i]
+            if (!field || typeof field !== "object" || Array.isArray(field)) continue
+            if (typeof field.key !== "string" || field.key.replace(/^\s+|\s+$/g, "") === "") continue
+            // An omitted type retains the historical toggle default; malformed types are ignored.
+            if (field.type !== undefined && typeof field.type !== "string") continue
+            if (field.type !== undefined) {
+                var normalized = field.type.replace(/^\s+|\s+$/g, "").toLowerCase()
+                if (normalized !== "toggle" && normalized !== "bool" && normalized !== "slider" &&
+                    normalized !== "range" && normalized !== "select" && normalized !== "choice") continue
+            }
+            fields.push(field)
+        }
+        return fields
+    }
+
+    function fieldType(field) {
+        if (!field || typeof field.type !== "string") return "toggle"
+        var type = field.type.replace(/^\s+|\s+$/g, "").toLowerCase()
+        return type || "toggle"
+    }
+
+    function isInteger(value) {
+        return typeof value === "number" && isFinite(value) && Math.floor(value) === value
+    }
+
+    function settingValueValid(field, value) {
+        if (!field || typeof field !== "object") return false
+        // Historical schemas without a type keep their existing value for compatibility.
+        if (field.type === undefined) return true
+        var type = fieldType(field)
+        if (type === "toggle" || type === "bool") return typeof value === "boolean"
+        if (type === "slider" || type === "range") {
+            if (!isInteger(field.min) || !isInteger(field.max) || !isInteger(field.step)) return false
+            if (field.step <= 0 || field.min > field.max) return false
+            if (!isInteger(value)) return false
+            if (value < field.min || value > field.max) return false
+            return ((value - field.min) % field.step) === 0
+        }
+        if (type === "select" || type === "choice") {
+            if (!field.options || !Array.isArray(field.options) || field.options.length === 0) return false
+            for (var i = 0; i < field.options.length; i++) {
+                if (typeof field.options[i] !== "string" || field.options[i] === "") return false
+                for (var j = 0; j < i; j++) if (field.options[j] === field.options[i]) return false
+            }
+            return typeof value === "string" && field.options.indexOf(value) >= 0
+        }
+        return false
+    }
+
+    function fieldMap() {
+        var fields = schemaFields()
+        var map = {}
+        for (var i = 0; i < fields.length; i++) map[fields[i].key] = fields[i]
+        return map
+    }
+
+    function invalidCurrentKeys() {
+        var out = []
+        if (!pkg) return out
+        var map = fieldMap()
+        var current = pkg.settings_values
+        if (!current || typeof current !== "object" || Array.isArray(current)) return out
+        for (var key in current) {
+            if (!Object.prototype.hasOwnProperty.call(current, key)) continue
+            if (!Object.prototype.hasOwnProperty.call(map, key)) out.push({ key: key, reason: "removed" })
+            else if (!settingValueValid(map[key], current[key])) out.push({ key: key, reason: "incompatible" })
+        }
+        return out
+    }
+
+    function resetMessage() {
+        var removed = []
+        var incompatible = []
+        var list = resetKeys || []
+        for (var i = 0; i < list.length; i++) {
+            if (!list[i]) continue
+            if (list[i].reason === "removed") removed.push(String(list[i].key))
+            else incompatible.push(String(list[i].key))
+        }
+        var parts = []
+        if (removed.length) parts.push("Removed: " + removed.join(", "))
+        if (incompatible.length) parts.push("Incompatible: " + incompatible.join(", "))
+        return parts.length ? "Settings reset required — " + parts.join("; ") : ""
+    }
+
+    function sliderMin(field) {
+        return (field && isInteger(field.min)) ? field.min : 0
+    }
+
+    function sliderMax(field) {
+        return (field && isInteger(field.max)) ? field.max : 100
+    }
+
+    function sliderStep(field) {
+        return (field && isInteger(field.step) && field.step > 0) ? field.step : 1
+    }
 
     onPkgChanged: {
         if (!pkg || pkg.id !== loadedPkgId) {
@@ -30,19 +136,34 @@ Item {
             dirty = false
             feedback = ""
             draftRevision = 0
+            resetApproved = false
         } else if (dirty) return
+        var invalid = invalidCurrentKeys()
+        resetKeys = invalid
+        if (invalid.length > 0) {
+            dirty = true
+            resetApproved = false
+        } else {
+            resetApproved = true
+        }
         var init = {}
         if (pkg && pkg.settings_schema) {
             var current = pkg.settings_values || {}
-            for (var i = 0; i < pkg.settings_schema.length; i++) {
-                var item = pkg.settings_schema[i]
-                init[item.key] = current[item.key] !== undefined ? current[item.key] : item.default
+            var fields = schemaFields()
+            for (var i = 0; i < fields.length; i++) {
+                var item = fields[i]
+                var hasValue = current && Object.prototype.hasOwnProperty.call(current, item.key)
+                init[item.key] = (hasValue && settingValueValid(item, current[item.key])) ? current[item.key] : item.default
             }
         }
         draftValues = init
     }
 
     function setValue(key, val) {
+        if (typeof key !== "string" || key.replace(/^\s+|\s+$/g, "") === "") return
+        var map = fieldMap()
+        if (!Object.prototype.hasOwnProperty.call(map, key)) return
+        if (!settingValueValid(map[key], val)) return
         var copy = {}
         for (var k in draftValues) copy[k] = draftValues[k]
         copy[key] = val
@@ -83,9 +204,9 @@ Item {
         LabelButton {
             id: noteLabel
             anchors.right: parent.right
-            width: 220 * u; height: parent.height
-            text: !view.daemonOnline ? "Offline" : view.busy ? "Saving..." : "Apply"
-            enabled: view.dirty && !view.busy && view.daemonOnline
+            width: 260 * u; height: parent.height
+            text: !view.daemonOnline ? "Offline" : view.busy ? "Saving..." : view.resetPending && !view.resetApproved ? "Approve Reset" : "Apply"
+            enabled: view.dirty && !view.busy && view.daemonOnline && (!view.resetPending || view.resetApproved)
             onClicked: view.saveRequested(view.pkg.id, view.draftValues, view.draftRevision)
         }
         Rectangle {
@@ -101,26 +222,54 @@ Item {
         text: view.feedback
         color: Theme.ambiance(Style, "color_orange", "#F59E0B")
     }
+    Item {
+        id: resetBar
+        anchors { top: message.bottom; left: parent.left; right: parent.right }
+        height: visible ? 72 * u : 0
+        visible: view.resetPending
+        NacText {
+            anchors { left: parent.left; leftMargin: 24 * u; right: resetButton.left; rightMargin: 12 * u; verticalCenter: parent.verticalCenter }
+            size: 24 * u
+            color: Theme.ambiance(Style, "color_orange", "#F59E0B")
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            text: view.resetNotice
+        }
+        LabelButton {
+            id: resetButton
+            anchors.right: parent.right
+            width: 240 * u; height: parent.height
+            text: view.resetApproved ? "Reset Approved ✓" : "Approve Reset"
+            enabled: !view.resetApproved && !view.busy
+            onClicked: { view.resetApproved = true; view.dirty = true }
+        }
+    }
     Quick.ListView {
         id: schemaList
-        anchors { top: message.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 24 * u; rightMargin: bar.needed ? bar.width : 24 * u }
+        anchors { top: resetBar.bottom; bottom: parent.bottom; left: parent.left; right: parent.right; leftMargin: 24 * u; rightMargin: bar.needed ? bar.width : 24 * u }
         clip: true
         boundsBehavior: Quick.Flickable.StopAtBounds
-        model: view.pkg ? view.pkg.settings_schema || [] : []
+        model: view.schemaFields()
         delegate: Item {
             id: rowItem
             width: schemaList.width; height: 108 * u
-            property var field: modelData
-            property string fType: (field.type || "toggle").toLowerCase()
+            property var field: modelData && typeof modelData === "object" && !Array.isArray(modelData) ? modelData : ({})
+            property string fType: view.fieldType(field)
             property var currentVal: view.draftValues[field.key]
-            property var options: field.options || []
+            property var options: (field.options && field.options.length !== undefined) ? field.options : []
             property var labels: {
                 var out = []
-                for (var i = 0; i < options.length; i++) out.push(String(options[i].label !== undefined ? options[i].label : options[i]))
+                for (var i = 0; i < options.length; i++) {
+                    var item = options[i]
+                    if (item === null || item === undefined) { out.push(""); continue }
+                    out.push(String(item.label !== undefined ? item.label : item))
+                }
                 return out
             }
             function optionValue(i) {
-                return options[i].value !== undefined ? options[i].value : options[i]
+                var item = options[i]
+                if (item === null || item === undefined) return ""
+                return item.value !== undefined ? item.value : item
             }
             Column {
                 anchors { left: parent.left; right: controlHost.left; verticalCenter: parent.verticalCenter }
@@ -145,18 +294,19 @@ Item {
                     NacText {
                         anchors.verticalCenter: parent.verticalCenter
                         width: controlHost.width * 0.28
-                        text: String(rowItem.currentVal) + " " + (rowItem.field.unit || "")
+                        text: (rowItem.currentVal !== undefined ? String(rowItem.currentVal) : "") + " " + (rowItem.field.unit || "")
                     }
                     Slider {
                         enabled: !view.busy
                         width: controlHost.width * 0.72
                         anchors.verticalCenter: parent.verticalCenter
-                        minimum: rowItem.field.min !== undefined ? rowItem.field.min : 0
-                        maximum: rowItem.field.max !== undefined ? rowItem.field.max : 100
-                        stepSize: rowItem.field.step !== undefined ? rowItem.field.step : 1
-                        value: Number(rowItem.currentVal !== undefined ? rowItem.currentVal : minimum)
+                        minimum: view.sliderMin(rowItem.field)
+                        maximum: view.sliderMax(rowItem.field)
+                        stepSize: view.sliderStep(rowItem.field)
+                        value: Math.max(minimum, Math.min(maximum, Number(rowItem.currentVal !== undefined ? rowItem.currentVal : minimum)))
                         showProgress: true
                         onValueUpdated: {
+                            if (stepSize <= 0) { view.setValue(rowItem.field.key, value); return }
                             var snapped = Math.round((value - minimum) / stepSize) * stepSize + minimum
                             var isIntStep = Math.floor(stepSize) === stepSize && Math.floor(minimum) === minimum
                             view.setValue(rowItem.field.key, isIntStep ? Math.round(snapped) : Number(snapped.toFixed(2)))

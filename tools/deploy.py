@@ -19,10 +19,14 @@ $NAC_ADDRESS or --host (default 192.168.4.2, the board's Wi-Fi address).
       repo/index.json and runtime dependencies into a reproducible .tar.gz
       with a files.md5 manifest.
 
-  install <stock-dir> [--tile connectivity|vehicle|tab] [--reboot]
-      Builds the bundle, uploads it over SSH, extracts it into
-      /tmp/nactopus-install and runs system/install.sh there.
-      --no-reboot is passed unless --reboot is given.
+  install <stock-dir> [--tile connectivity|vehicle|tab] [--reboot] [--reinstall]
+      Probes target capabilities (including OpenSSL RSA/SHA-256 detached
+      signature verification), builds the bundle, uploads it over SSH,
+      extracts it into /tmp/nactopus-install and runs system/install.sh there.
+      --no-reboot is passed unless --reboot is given. An existing
+      /opt/nactopus is refused unless --reinstall is given; --reinstall keeps
+      etc/sources.json, etc/keys, etc/nactopus.conf, packages, config and
+      state while swapping code with rollback protection.
 
   uninstall [--reboot]
       Runs /opt/nactopus/system/uninstall.sh over SSH (--no-reboot by
@@ -193,6 +197,39 @@ def _verify_runtime_binary(verifier, rel, data):
     verify(data, rel)
 
 
+def _collect_keys(files, repo_root):
+    """Include public source keys from etc/keys, refusing private/special files."""
+    keys_dir = Path(repo_root) / "etc" / "keys"
+    if not keys_dir.exists() and not keys_dir.is_symlink():
+        return
+    if keys_dir.is_symlink() or not keys_dir.is_dir():
+        raise DeployError(f"invalid source keys directory: {keys_dir}")
+    for path in sorted(keys_dir.rglob("*"), key=lambda p: p.as_posix()):
+        rel = path.relative_to(keys_dir)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        if path.is_symlink():
+            raise DeployError(f"refusing to bundle a symlink: {path}")
+        if path.is_dir():
+            raise DeployError(f"source keys must be flat under etc/keys: {path}")
+        if not path.is_file():
+            raise DeployError(f"refusing to bundle a non-regular file: {path}")
+        if len(rel.parts) != 1:
+            raise DeployError(f"source keys must be flat under etc/keys: {path}")
+        name = rel.as_posix()
+        if not name.endswith(".pub"):
+            raise DeployError(f"source keys must be .pub files: {path}")
+        if not re.match(r"^[A-Za-z0-9._-]+\Z", name) or ".." in name:
+            raise DeployError(f"invalid source key file name: {name}")
+        arcname = "etc/keys/" + name
+        if "\r" in arcname or "\n" in arcname or "\0" in arcname:
+            raise DeployError(f"refusing to bundle a path with CR/LF/NUL: {arcname!r}")
+        data = path.read_bytes()
+        if b"PRIVATE KEY" in data:
+            raise DeployError(f"refusing to bundle private key material: {path}")
+        files[arcname] = data
+
+
 def bundle_files(stock_dir, tile="tab", repo_root=ROOT, allow_no_deps=False):
     """Return {arcname: bytes} for the install bundle (without files.md5)."""
     repo_root = Path(repo_root)
@@ -248,6 +285,8 @@ def bundle_files(stock_dir, tile="tab", repo_root=ROOT, allow_no_deps=False):
     if sources.is_file():
         files["etc/sources.json"] = sources.read_bytes()
 
+    _collect_keys(files, repo_root)
+
     return files, said
 
 
@@ -300,6 +339,80 @@ def build_bundle(stock_dir, out_path, tile="tab", repo_root=ROOT, allow_no_deps=
     return Path(out_path)
 
 
+TARGET_PROBE_SCRIPT = r"""
+set -eu
+find_cmd() {
+    case "$1" in
+        */*)
+            [ -f "$1" ] && [ -x "$1" ] || return 1
+            printf '%s\n' "$1"
+            return 0
+            ;;
+    esac
+    old_ifs=${IFS-}
+    ifs_set=${IFS+x}
+    path=${PATH-}
+    if [ -z "$path" ]; then
+        path=.
+    else
+        case $path in *:) path="${path}." ;; esac
+    fi
+    IFS=:
+    for dir in $path; do
+        [ -n "$dir" ] || dir=.
+        if [ -f "$dir/$1" ] && [ -x "$dir/$1" ]; then
+            if [ "$ifs_set" = x ]; then IFS=$old_ifs; else unset IFS; fi
+            printf '%s\n' "$dir/$1"
+            return 0
+        fi
+    done
+    if [ "$ifs_set" = x ]; then IFS=$old_ifs; else unset IFS; fi
+    return 1
+}
+for tool in sh awk sed grep cat cp chmod ln mkdir rm mv sync md5sum tar gzip mount umount systemctl cut tr head readlink find touch; do
+    find_cmd "$tool" >/dev/null || { echo "missing required target tool: $tool" >&2; exit 1; }
+done
+ossl=$(find_cmd openssl) || { echo "openssl not found; target cannot verify signatures" >&2; exit 1; }
+dir=${TMPDIR:-/tmp}/nactopus-probe.$$
+rm -rf "$dir"
+(umask 077 && mkdir "$dir") || { echo "cannot create target probe directory" >&2; exit 1; }
+rc=0
+if ! (
+    umask 077
+    printf 'Nactopus target capability probe\n' > "$dir/data" &&
+    "$ossl" genrsa -out "$dir/key.pem" 3072 >/dev/null 2>&1 &&
+    "$ossl" rsa -in "$dir/key.pem" -pubout -out "$dir/pub.pem" >/dev/null 2>&1 &&
+    "$ossl" dgst -sha256 -sign "$dir/key.pem" -out "$dir/sig.bin" "$dir/data" >/dev/null 2>&1 &&
+    "$ossl" dgst -sha256 -verify "$dir/pub.pem" -signature "$dir/sig.bin" "$dir/data" >/dev/null 2>&1
+); then
+    rc=1
+fi
+rm -rf "$dir"
+if [ "$rc" -ne 0 ]; then
+    echo "target OpenSSL lacks RSA-3072 SHA-256 signing verification support" >&2
+    exit 1
+fi
+version=$("$ossl" version 2>/dev/null | head -n 1 || true)
+printf 'openssl %s\n' "$version"
+"""
+
+
+def probe_target_capabilities(host, user="root"):
+    """Probe the NAC target read-only and reject unsupported signing."""
+    code, out, err = ssh_run(host, user, "sh -c " + shlex.quote(TARGET_PROBE_SCRIPT))
+    if code != 0:
+        detail = (err or out).decode("utf-8", "replace").strip()
+        if len(detail) > 400:
+            detail = detail[:400]
+        suffix = f": {detail}" if detail else ""
+        raise DeployError(
+            "target capability probe failed"
+            + suffix
+            + "; refusing installation without supported SHA-256 signing verification"
+        )
+    return out.decode("utf-8", "replace").strip()
+
+
 def cmd_setup(args, host):
     if not args.allow_no_deps:
         deps = ROOT / "deps"
@@ -324,18 +437,20 @@ def cmd_setup(args, host):
 
 
 def cmd_install(args, host):
+    probe_target_capabilities(host, args.user)
     fd, tmp_name = tempfile.mkstemp(prefix="nactopus-bundle-", suffix=".tar.gz")
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
         build_bundle(args.stock_dir, tmp_path, tile=args.tile, allow_no_deps=args.allow_no_deps)
         reboot_flag = "" if args.reboot else " --no-reboot"
+        reinstall_flag = " --reinstall" if getattr(args, "reinstall", False) else ""
         command = (
             f"rm -rf {shlex.quote(INSTALL_DIR)} && "
             f"mkdir -p {shlex.quote(INSTALL_DIR)} && "
             f"tar -xzf - -C {shlex.quote(INSTALL_DIR)} && "
             f"cd {shlex.quote(INSTALL_DIR)} && md5sum -c files.md5 >/dev/null && "
-            f"sh {shlex.quote(INSTALL_DIR + '/system/install.sh')}{reboot_flag}"
+            f"sh {shlex.quote(INSTALL_DIR + '/system/install.sh')}{reboot_flag}{reinstall_flag}"
         )
         print("installing on the NAC (this may take a while)...")
         code = remote_text(host, args.user, command, data=tmp_path.read_bytes())
@@ -522,6 +637,8 @@ def build_parser():
                    help="Applications placement: tab (default), connectivity, or vehicle")
     p.add_argument("--reboot", action="store_true",
                    help="reboot the NAC after installing (default: --no-reboot)")
+    p.add_argument("--reinstall", action="store_true",
+                   help="preserve sources, keys, config, packages and state while replacing code")
     p.set_defaults(func=cmd_setup)
 
     p = sub.add_parser("install", help="bundle, upload and install on the NAC")
@@ -532,6 +649,8 @@ def build_parser():
                    help="Applications placement: tab (default), connectivity, or vehicle")
     p.add_argument("--reboot", action="store_true",
                    help="reboot the NAC after installing (default: --no-reboot)")
+    p.add_argument("--reinstall", action="store_true",
+                   help="preserve sources, keys, config, packages and state while replacing code")
     p.set_defaults(func=cmd_install)
 
     p = sub.add_parser("uninstall", help="remove Nactopus from the NAC")

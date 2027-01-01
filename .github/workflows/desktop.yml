@@ -1,0 +1,312 @@
+name: Desktop Installer
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+# Least privilege by default. PR tests never receive signing secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: "1.100.1"
+  PYINSTALLER_VERSION: "6.22.3"
+  APPIMAGETOOL_VERSION: "continuous-2026-12-30"
+  APPIMAGETOOL_SHA256: "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03"
+  APPIMAGETOOL_URL: "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+
+jobs:
+  # Unprivileged pull-request tests: fixture only, no signing secrets, no
+  # live device, no publishing.
+  desktop-tests:
+    name: Desktop tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Install Linux desktop build prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libfontconfig1-dev libasound2-dev libegl1-mesa-dev libgles2-mesa-dev \
+            libvulkan-dev libdbus-1-dev openssl python3
+      - name: Set up Python for fixture tests
+        uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d
+        with:
+          python-version: "3.12"
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
+        with:
+          workspaces: desktop -> target
+      - name: Compile helper and run helper and packaging fixture tests
+        run: |
+          python -m py_compile desktop/helper/nactopus_helper.py desktop/packaging/common/stage_resources.py desktop/packaging/common/make_ico.py desktop/packaging/common/checksum_artifacts.py
+          python -m unittest -v desktop/helper/tests/test_helper.py
+          python -m unittest discover -v -s desktop/packaging/common/tests -p "test_*.py"
+          python -m unittest discover -v -s desktop/packaging/windows/tests -p "test_*.py"
+          python -m unittest discover -v -s desktop/packaging/linux/tests -p "test_*.py"
+      - name: Run controller, protocol, worker and UI fixture tests
+        run: cargo test --locked --manifest-path desktop/Cargo.toml
+      - name: Check release build compiles
+        run: cargo build --locked --release --manifest-path desktop/Cargo.toml --bin nactopus-installer
+      - name: Exercise packaging resource staging and Windows icon container
+        shell: bash
+        run: |
+          python desktop/packaging/common/stage_resources.py --repo-root . --out dist/resources
+          python desktop/packaging/common/make_ico.py ui/assets/nactopus-logo.png dist/nactopus.ico
+          test -s dist/nactopus.ico
+          test -s dist/resources/resources.sha256
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            ./desktop/target/release/nactopus-installer.exe --version
+          else
+            ./desktop/target/release/nactopus-installer --version
+          fi
+
+  # Native packaging on each proposed platform. These jobs do not run on pull
+  # requests. Repository owners must protect the desktop-release environment
+  # with required reviewers before provisioning signing secrets. Missing
+  # credentials produce warned, unsigned artifacts labeled not distributable.
+  desktop-package:
+    name: Package (${{ matrix.platform }})
+    if: github.event_name != 'pull_request'
+    environment: desktop-release
+    needs: desktop-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            os: macos-14
+          - platform: windows-x64
+            os: windows-latest
+          - platform: linux-x64
+            os: ubuntu-22.04
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      MACOS_NOTARY_PROFILE: ${{ secrets.MACOS_NOTARY_PROFILE }}
+      MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+      MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+      MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+      MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+      MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+      LINUX_GPG_KEY_ID: ${{ secrets.LINUX_GPG_KEY_ID }}
+      LINUX_GPG_PRIVATE_KEY: ${{ secrets.LINUX_GPG_PRIVATE_KEY }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Install Linux packaging prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev \
+            libxcb-shape0-dev libxcb-xfixes0-dev libxrandr-dev libxi-dev libxcursor-dev \
+            libfontconfig1-dev libasound2-dev libegl1-mesa-dev libgles2-mesa-dev \
+            libvulkan-dev libdbus-1-dev openssl python3 python3-venv file binutils libfuse2
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: Set up Python for the bundled helper
+        uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d
+        with:
+          python-version: "3.12"
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
+        with:
+          workspaces: desktop -> target
+      - name: Install pinned PyInstaller
+        run: python -m pip install --disable-pip-version-check "pyinstaller==${{ env.PYINSTALLER_VERSION }}"
+      - name: Build release binaries
+        run: cargo build --locked --release --manifest-path desktop/Cargo.toml --bin nactopus-installer
+      - name: Build bundled helper executable
+        run: >
+          python -m PyInstaller --onefile --clean --noconfirm
+          --name nactopus-helper --distpath dist/helper
+          --workpath build/pyinstaller --specpath build/pyinstaller
+          desktop/helper/nactopus_helper.py
+      - name: Stage runtime resources and SBOM
+        shell: bash
+        run: |
+          python desktop/packaging/common/stage_resources.py --repo-root . --out dist/resources
+          cargo metadata --format-version 1 --locked --manifest-path desktop/Cargo.toml > dist/sbom-cargo-metadata.json
+          cp desktop/THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
+          cp desktop/release/release-policy.json dist/release-policy.json
+      - name: Install pinned Inno Setup (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install innosetup --version=6.3.2 -y --no-progress
+      - name: Import Windows signing certificate (optional)
+        if: runner.os == 'Windows' && env.WINDOWS_CERT_PFX_BASE64 != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "nactopus-signing.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
+            $secure = ConvertTo-SecureString $env:WINDOWS_CERT_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+            Add-Content -Path $env:GITHUB_ENV -Value "WINDOWS_CERT_THUMBPRINT=$($cert.Thumbprint)"
+          } finally {
+            Remove-Item -Path $pfx -Force -ErrorAction SilentlyContinue
+          }
+      - name: Package Windows per-user setup.exe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $thumb = $env:WINDOWS_CERT_THUMBPRINT
+          if ($env:WINDOWS_CERT_PFX_BASE64 -and -not $thumb) {
+            throw "Windows certificate was provided but its imported thumbprint is unavailable"
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & desktop/packaging/windows/package_windows.ps1 `
+            -Binary "desktop/target/release/nactopus-installer.exe" `
+            -Helper "dist/helper/nactopus-helper.exe" `
+            -Resources "dist/resources" `
+            -OutDir "dist/windows" `
+            -Iscc $iscc `
+            -CertificateThumbprint $thumb
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      - name: Package macOS app and DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          MACOS_NOTARY_PROFILE: ${{ secrets.MACOS_NOTARY_PROFILE }}
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          IDENTITY=""
+          PROFILE=""
+          if [ -n "${MACOS_CERT_P12_BASE64:-}" ]; then
+            echo "$MACOS_CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+            security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN"
+            security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN"
+            security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+            security set-key-partition-list -S apple-tool:,apple: -k "$MACOS_KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+            security list-keychain -d user -s "$KEYCHAIN"
+            rm -f "$RUNNER_TEMP/cert.p12"
+            IDENTITY="$MACOS_SIGNING_IDENTITY"
+            if [ -n "${MACOS_NOTARY_APPLE_ID:-}" ] && [ -n "${MACOS_NOTARY_TEAM_ID:-}" ] && [ -n "${MACOS_NOTARY_PASSWORD:-}" ]; then
+              xcrun notarytool store-credentials "$MACOS_NOTARY_PROFILE" \
+                --apple-id "$MACOS_NOTARY_APPLE_ID" --team-id "$MACOS_NOTARY_TEAM_ID" \
+                --password "$MACOS_NOTARY_PASSWORD" --keychain "$KEYCHAIN"
+              PROFILE="$MACOS_NOTARY_PROFILE"
+            fi
+          fi
+          if [ -n "$IDENTITY" ] && [ -n "$PROFILE" ]; then
+            sh desktop/packaging/macos/package_macos.sh \
+              --binary desktop/target/release/nactopus-installer \
+              --helper dist/helper/nactopus-helper \
+              --resources dist/resources --out dist/macos \
+              --identity "$IDENTITY" --notary-profile "$PROFILE"
+          elif [ -n "$IDENTITY" ]; then
+            sh desktop/packaging/macos/package_macos.sh \
+              --binary desktop/target/release/nactopus-installer \
+              --helper dist/helper/nactopus-helper \
+              --resources dist/resources --out dist/macos \
+              --identity "$IDENTITY"
+          else
+            sh desktop/packaging/macos/package_macos.sh \
+              --binary desktop/target/release/nactopus-installer \
+              --helper dist/helper/nactopus-helper \
+              --resources dist/resources --out dist/macos
+          fi
+      - name: Package Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/appimagetool" "$APPIMAGETOOL_URL"
+          echo "$APPIMAGETOOL_SHA256  $RUNNER_TEMP/appimagetool" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          SIGN_ARGS=""
+          if [ -n "${LINUX_GPG_KEY_ID:-}" ] && [ -n "${LINUX_GPG_PRIVATE_KEY:-}" ]; then
+            printf '%s' "$LINUX_GPG_PRIVATE_KEY" | gpg --batch --import
+            SIGN_ARGS="--sign-key $LINUX_GPG_KEY_ID"
+          fi
+          # shellcheck disable=SC2086
+          sh desktop/packaging/linux/package_linux.sh \
+            --binary desktop/target/release/nactopus-installer \
+            --helper dist/helper/nactopus-helper \
+            --resources dist/resources --out dist/linux \
+            --appimagetool "$RUNNER_TEMP/appimagetool" $SIGN_ARGS
+      - name: Generate artifact checksums and provenance metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "commit=${{ github.sha }}"
+            echo "ref=${{ github.ref }}"
+            echo "run_id=${{ github.run_id }}"
+            echo "platform=${{ matrix.platform }}"
+            echo "rust=$RUST_TOOLCHAIN"
+            echo "pyinstaller=$PYINSTALLER_VERSION"
+            echo "appimagetool_sha256=$APPIMAGETOOL_SHA256"
+          } > dist/PROVENANCE.txt
+          python desktop/packaging/common/checksum_artifacts.py --root dist --output dist/SHA256SUMS.artifacts
+          cat dist/SHA256SUMS.artifacts
+      - name: Attest build provenance (release artifacts)
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+        uses: actions/attest-build-provenance@9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad
+        with:
+          subject-path: "dist/**/Nactopus-Installer-*"
+      - name: Upload unsigned or signed platform artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nactopus-installer-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/macos/Nactopus-Installer-*.dmg
+            dist/macos/SHA256SUMS
+            dist/macos/Nactopus Installer.app/**
+            dist/windows/Nactopus-Installer-*.exe
+            dist/windows/SHA256SUMS
+            dist/linux/Nactopus-Installer-*.AppImage
+            dist/linux/Nactopus-Installer-*.AppImage.asc
+            dist/linux/SHA256SUMS
+            dist/linux/VERIFY.txt
+            dist/SHA256SUMS.artifacts
+            dist/PROVENANCE.txt
+            dist/THIRD_PARTY_NOTICES.md
+            dist/release-policy.json
+            dist/sbom-cargo-metadata.json
+            dist/resources/resources.sha256

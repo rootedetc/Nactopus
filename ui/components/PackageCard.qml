@@ -28,19 +28,39 @@ Item {
     readonly property bool isEnabled: pkg.enabled !== false
     readonly property bool needsReboot: !!pkg.reboot_needed
     readonly property bool hasSettings: !!(pkg.settings_schema && pkg.settings_schema.length > 0)
+    readonly property bool verified: !!(pkg && pkg.verified === true && pkg.browse_only !== true && pkg.unsigned !== true &&
+        pkg.trusted_unsigned !== true && pkg.key_changed !== true && pkg.signature_verified !== false &&
+        pkg.error_code !== "bad_signature" && pkg.error_code !== "key_changed")
+    readonly property bool installAllowed: !pkg ? false :
+        (typeof pkg.install_allowed === "boolean" ? pkg.install_allowed :
+         (pkg.key_changed === true ? false :
+          (pkg.trusted_unsigned === true ? true :
+           (pkg.browse_only === true || pkg.unsigned === true ? false : pkg.verified === true))))
+    readonly property bool signatureFailure: !!(pkg && (pkg.key_changed === true || pkg.error_code === "bad_signature" ||
+        pkg.error_code === "key_changed" || String(pkg.signature_status || "").toLowerCase() === "invalid"))
+    readonly property bool isStale: !!(pkg && pkg.stale === true)
     readonly property string resolvedIconSource: resolveIcon(pkg)
     readonly property bool isActiveJob: jobState === "active"
     readonly property bool isQueuedJob: jobState === "queued"
     readonly property int clampedPercent: Math.max(0, Math.min(100, Math.round(jobPercent || 0)))
+    property bool iconFailed: false
+    onPkgChanged: iconFailed = false
 
     property bool compatible: true
     readonly property bool managing: mode === "manage"
-    readonly property string origin: pkg.official === false ? (pkg.source_name || pkg.source_id || "3RD-PARTY") : "OFFICIAL ✓"
+    readonly property string origin: pkg.official === false ?
+        ((pkg.source_name || pkg.source_id || "3RD-PARTY") + (verified && installAllowed ? " · VERIFIED" :
+            (verified ? " · VERIFIED · BROWSE-ONLY" : (installAllowed ? " · UNSIGNED" : " · BROWSE-ONLY")))) :
+        ((verified && installAllowed) ? "OFFICIAL ✓" :
+            (verified ? "OFFICIAL · VERIFIED · BROWSE-ONLY" : (installAllowed ? "OFFICIAL" : "OFFICIAL · BROWSE-ONLY")))
 
     function resolveIcon(item) {
-        var path = String(item.icon || "")
-        if (path.indexOf("file://") === 0 || path.indexOf("../") === 0) return path
-        return Theme.cachedMedia(mediaCache, item.icon_url || path)
+        if (!item) return ""
+        var local = Theme.localIconUrl(item.icon || "")
+        if (local !== "") return local
+        var remote = Theme.cachedMedia(mediaCache, item.icon_url || item.icon || "")
+        if (remote !== "") return remote
+        return Theme.cachedMedia(mediaCache, item.icon || "")
     }
 
     MouseArea {
@@ -54,21 +74,23 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: visible ? 56 * u : 0
         height: width
-        visible: !card.managing && card.resolvedIconSource !== ""
+        visible: !card.managing && !card.iconFailed && card.resolvedIconSource !== ""
         source: card.resolvedIconSource
         asynchronous: true
         cache: false
         fillMode: Image.PreserveAspectFit
+        onStatusChanged: if (status === Image.Error) card.iconFailed = true
     }
     Column {
-        anchors { left: artwork.right; leftMargin: artwork.visible ? 16 * u : 0; right: controls.left; verticalCenter: parent.verticalCenter }
+        anchors { left: artwork.right; leftMargin: artwork.visible ? 16 * u : 0; right: controls.left; rightMargin: 12 * u; verticalCenter: parent.verticalCenter }
         NacText { width: parent.width; size: 34 * u; textFormat: Text.PlainText; text: card.pkg.name || card.pkg.id || "" }
         NacText {
             width: parent.width
             size: 24 * u
-            color: card.isQuarantined || !card.compatible || card.needsReboot ? Theme.ambiance(Style, "color_orange", "#F59E0B") : Theme.ambiance(Style, "color_info", "#A8B5C2")
+            color: card.isQuarantined || card.isStale || !card.compatible || card.needsReboot || !card.installAllowed || card.signatureFailure ? Theme.ambiance(Style, "color_orange", "#F59E0B") : Theme.ambiance(Style, "color_info", "#A8B5C2")
             text: (card.pkg.version || "") + "  ·  " + card.origin + "  ·  " +
-                  (card.isQuarantined ? "QUARANTINED" : !card.compatible ? "Incompatible" :
+                  (card.isQuarantined ? "QUARANTINED" : card.isStale ? "STALE SOURCE" : !card.compatible ? "Incompatible" :
+                   card.signatureFailure ? "SIGNATURE FAILED" :
                    card.managing ? (card.isEnabled ? "Enabled" : "Disabled") :
                    (card.pkg.category || "") + "  " + (card.pkg.summary || card.pkg.description || "")) +
                   (card.needsReboot ? "  ·  Reboot required" : "")

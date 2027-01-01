@@ -58,15 +58,36 @@ elif [ -s "$ROOT/run/nactopus/mounts" ]; then
     exit 1
 fi
 if [ -f "$DEST/daemon/nactopus-pkg.sh" ]; then
+    # Disable dependents first. Keep the installation intact on any failure.
+    set --
     for pkg in "$DEST"/packages/*; do
         [ -d "$pkg" ] && [ ! -L "$pkg" ] && [ ! -e "$pkg/DISABLED" ] || continue
-        id=${pkg##*/}
-        NACTOPUS_ROOT="$DEST" NACTOPUS_RUN="$ROOT/tmp/nactopus" \
-            sh "$DEST/daemon/nactopus-pkg.sh" disable "$id" || echo "Could not disable $id" >&2
+        set -- "$@" "$pkg/manifest.json"
     done
+    if [ "$#" -gt 0 ]; then
+        order=$("$DEST/bin/jq" -rs '
+            def drain:
+                if length == 0 then empty else
+                    [.[].depends[]?.id] as $needed |
+                    map(select(.id as $id | $needed | index($id) == null)) as $ready |
+                    if ($ready|length) == 0 then error("dependency cycle")
+                    else $ready[].id, ((. - $ready) | drain) end
+                end;
+            if all(.[]; .id | test("^[A-Za-z0-9_-]+$")) then drain
+            else error("invalid package ID") end
+        ' "$@") || exit 1
+        for id in $order; do
+            NACTOPUS_ROOT="$DEST" NACTOPUS_RUN="$ROOT/tmp/nactopus" \
+                sh "$DEST/daemon/nactopus-pkg.sh" disable "$id" || {
+                echo "Could not disable $id; uninstall stopped." >&2
+                exit 1
+            }
+        done
+    fi
 fi
 writable remove_units
 "$SYSTEMCTL" daemon-reload
+printf '%s\n' 'Removing /opt/nactopus, including installed packages, configuration, sources, and state.' >&2
 rm -rf "$DEST" "$ROOT/tmp/nactopus" "$ROOT/run/nactopus"
 sync
 printf '%s\n' 'Nactopus removed.'

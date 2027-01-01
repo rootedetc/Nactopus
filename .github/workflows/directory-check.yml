@@ -1,0 +1,23 @@
+name: Directory Check
+
+on:
+  pull_request:
+    paths:
+      - sources-directory.json
+      - tools/validate_directory.py
+  push:
+    paths:
+      - sources-directory.json
+      - tools/validate_directory.py
+
+permissions:
+  contents: read
+
+jobs:
+  validate-directory:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Validate sources directory
+        run: python3 tools/validate_directory.py

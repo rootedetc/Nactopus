@@ -1,0 +1,786 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nactopus Installer — UX mockups</title>
+<style>
+/* Tokens mirror desktop/src/ui/theme.rs (Flint-derived). */
+:root{
+  --bg:#111111; --rail:#181818; --panel:#191919; --panel2:#181818; --line:#313131; --line2:#484848;
+  --ink:#eeeeee; --ink2:#b4b4b4; --ink3:#8a8a8a;
+  --accent:#4a63d4; --accent-hover:#3e56c4; --accent-subtle:#182449; --accent-ink:#ffffff;
+  --ok:#33b074; --ok-subtle:#132d21; --warn:#ff801f; --warn-subtle:#331e0b;
+  --bad:#ec5d5e; --bad-subtle:#3b1219; --focus:#4a63d4;
+  --r-lg:12px; --r-md:8px; --r-sm:6px;
+  --font:-apple-system,"Segoe UI Variable","Segoe UI",Cantarell,"Noto Sans",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono","JetBrains Mono",monospace;
+}
+[data-theme=light]{
+  --bg:#fcfcfc; --rail:#f7f7f7; --panel:#ffffff; --panel2:#f7f7f7; --line:#e8e8e8; --line2:#d9d9d9;
+  --ink:#202020; --ink2:#646464; --ink3:#8d8d8d;
+  --accent:#3358d4; --accent-hover:#3e63dd; --accent-subtle:#edf2fe; --accent-ink:#ffffff;
+  --ok:#2b9a66; --ok-subtle:#e6f6eb; --warn:#cc4e00; --warn-subtle:#ffefd6;
+  --bad:#dc3e42; --bad-subtle:#feebec; --focus:#3358d4;
+}
+[data-theme=hc]{
+  --bg:#000000; --rail:#000000; --panel:#000000; --panel2:#000000; --line:#ffffff; --line2:#ffffff;
+  --ink:#ffffff; --ink2:#ffffff; --ink3:#e6e6e6;
+  --accent:#ffd400; --accent-hover:#ffd400; --accent-subtle:#1a2550; --accent-ink:#000000;
+  --ok:#5dff9b; --ok-subtle:#0f2f20; --warn:#ffd400; --warn-subtle:#3a2008;
+  --bad:#ff6b6b; --bad-subtle:#451218; --focus:#00e5ff;
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 var(--font);background:#0a0a0b;color:#ddd}
+[data-theme=light] body{background:#e7e7ea}
+[data-theme=hc] body{background:#000}
+.toolbar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 20px;background:#0a0a0bee;border-bottom:1px solid #222;font-size:13px;color:#aaa}
+.toolbar label{display:flex;gap:6px;align-items:center}
+.toolbar select{font:inherit;background:#1b1b1e;color:#eee;border:1px solid #333;border-radius:4px;padding:3px 6px}
+.toolbar nav{display:flex;flex-wrap:wrap;gap:4px}
+.toolbar nav a{color:#ccc;text-decoration:none;padding:3px 8px;border-radius:4px}
+.toolbar nav a:hover,.toolbar nav a:focus-visible{background:#222;outline:none}
+main{padding:28px 20px 80px;display:grid;gap:56px;justify-items:center}
+section.screen{width:100%;max-width:960px}
+.caption{max-width:var(--w,900px);margin:0 auto 10px;color:#bbb;font-size:13px}
+.caption h2{font-size:16px;margin:0 0 2px;color:#eee;font-weight:600}
+.caption p{margin:0}
+
+/* Window frame — mirrors the real app: 900×620 default, 680×540 minimum */
+.win{--w:900px;width:min(100%,var(--w));min-height:620px;margin:0 auto;display:grid;grid-template-columns:196px 1fr;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 30px 60px -30px #000}
+body.narrow .win{--w:680px;grid-template-columns:1fr;min-height:540px}
+
+/* Rail — grouped "Your NAC" / "Installation" with Lucide icons, matching mod.rs */
+.rail{background:var(--rail);border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:16px;padding:4px 8px 12px}
+.brand svg{width:28px;height:28px;flex:none}
+.rail-group{font-size:12px;color:var(--ink2);padding:8px 8px 4px;font-weight:500}
+.rail-item{display:flex;align-items:center;gap:10px;padding:6px 10px;height:32px;border-radius:7px;color:var(--ink2);font-size:14px;font-weight:500;text-decoration:none}
+.rail-item svg{width:17px;height:17px;flex:none}
+.rail-item.cur{background:var(--accent);color:var(--accent-ink)}
+.rail-item.done{color:var(--ink)}
+.rail-item.done svg{color:var(--ok)}
+.rail-spacer{flex:1}
+.rail-tools{display:flex;justify-content:center;gap:4px;padding-top:8px;border-top:1px solid var(--line)}
+.rail-tools button{background:none;border:none;color:var(--ink3);cursor:pointer;padding:6px;border-radius:6px;display:grid;place-items:center}
+.rail-tools button:hover{color:var(--ink);background:var(--panel)}
+.rail-tools svg{width:16px;height:16px}
+
+/* Compact header below 860px — replaces the rail */
+.compact-head{display:none}
+body.narrow .rail{display:none}
+body.narrow .compact-head{display:flex;align-items:center;justify-content:space-between;padding:10px 20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink2);background:var(--rail)}
+.dots{display:flex;gap:5px;align-items:center}
+.dots i{width:7px;height:7px;border-radius:50%;background:var(--line2)}
+.dots i.d{background:var(--ok)}
+.dots i.c{background:var(--accent);width:18px;border-radius:4px}
+
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+.target{display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 20px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink2);background:var(--panel);align-items:center}
+.target b{color:var(--ink);font-weight:600}
+.target .pill{font-size:11px;padding:4px 10px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.target code{font-family:var(--mono);font-size:11px}
+.content{flex:1;padding:24px;overflow-y:auto;min-height:0}
+.content-inner{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+body.narrow .content{padding:16px 20px}
+
+h1{font-size:28px;line-height:1.25;margin:0;font-weight:600;letter-spacing:-.02em}
+.content h2{font-size:14px;margin:0;font-weight:600;color:var(--ink)}
+.subtitle{color:var(--ink2);margin:4px 0 0;font-size:14px;line-height:1.5}
+.lede{color:var(--ink2);margin:0;font-size:14px;max-width:65ch;line-height:1.6}
+
+.foot{display:flex;gap:8px;align-items:center;padding:10px 20px;border-top:1px solid var(--line);background:var(--bg);min-height:68px;flex:none}
+body.narrow .foot{padding:10px 16px;flex-wrap:wrap}
+.foot .sp{flex:1}
+.foot .hint{font-size:12.5px;color:var(--ink3)}
+
+button,.btn{font:inherit;font-size:14px;padding:7px 14px;border-radius:var(--r-sm);border:1px solid var(--line2);background:var(--panel);color:var(--ink);cursor:pointer;height:34px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--panel2)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.primary:hover:not(:disabled){background:var(--accent-hover)}
+button.ghost{border-color:transparent;background:none;color:var(--ink2)}
+button.ghost:hover:not(:disabled){background:var(--panel);color:var(--ink)}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.link{border:0;background:none;color:var(--accent);padding:4px 0;text-decoration:underline;text-underline-offset:3px;height:auto;font-size:inherit}
+[data-theme=dark] button.link,:root:not([data-theme]) button.link{color:#9eb1ff}
+button.small{font-size:12.5px;height:28px;padding:4px 10px}
+
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.focus-demo{outline:2px solid var(--focus);outline-offset:2px}
+
+/* Card and list primitives */
+.card{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:12px}
+.list{border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:var(--panel)}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:12px;align-items:start;padding:12px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .t{font-weight:550;font-size:14px}
+.row .s{font-size:13px;color:var(--ink2);margin-top:2px;line-height:1.45}
+.row .m{font-size:12.5px;color:var(--ink3);font-family:var(--mono);text-align:right;white-space:nowrap}
+body.narrow .row{grid-template-columns:22px 1fr}
+body.narrow .row .m{grid-column:2;text-align:left}
+
+.ic{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;margin-top:2px;flex:none}
+.ic.ok{background:var(--ok);color:#000}
+.ic.bad{background:var(--bad);color:#000}
+.ic.warn{background:var(--warn);color:#000}
+.ic.q{border:1.5px dashed var(--ink3);color:var(--ink3)}
+.ic.run{border:2px solid var(--accent);border-right-color:transparent;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.ic.run{animation:none;border-right-color:var(--accent)}}
+@keyframes spin{to{transform:rotate(1turn)}}
+
+.radio{display:grid;grid-template-columns:22px 1fr auto;gap:12px;padding:12px 14px;border-top:1px solid var(--line);cursor:pointer;align-items:start}
+.radio:first-child{border-top:0}
+.radio input{margin-top:4px;accent-color:var(--accent);width:16px;height:16px}
+.radio.sel{background:var(--accent-subtle)}
+.radio.sel .s{color:var(--ink)}
+.radio.sel .t{color:var(--ink)}
+.radio .t{font-weight:550;font-size:14px}
+.radio .s{font-size:13px;color:var(--ink2);margin-top:2px}
+
+.note{border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;background:var(--panel);font-size:14px;line-height:1.55}
+.note.bad{border-color:var(--bad);background:var(--bad-subtle)}
+.note.warn{border-color:var(--warn);background:var(--warn-subtle)}
+.note.ok{border-color:var(--ok);background:var(--ok-subtle)}
+.note b{display:block;margin-bottom:4px;font-weight:600}
+
+.fp{font-family:var(--mono);font-size:13px;word-break:break-all;background:var(--panel2);border:1px solid var(--line);padding:10px 12px;border-radius:var(--r-sm);letter-spacing:.02em;line-height:1.7}
+
+.field{display:grid;gap:4px}
+.field label{font-size:13px;font-weight:550;color:var(--ink)}
+.field input,.field select{font:inherit;font-size:14px;padding:7px 10px;border-radius:var(--r-sm);border:1px solid var(--line2);background:var(--panel);color:var(--ink);height:34px}
+.field input[aria-invalid=true]{border-color:var(--bad)}
+.field .err{font-size:12.5px;color:var(--bad)}
+.field .hint{font-size:12.5px;color:var(--ink3)}
+
+.check{display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer;line-height:1.5}
+.check input{margin-top:3px;accent-color:var(--accent);width:16px;height:16px;flex:none}
+
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;font-size:14px;margin:0}
+.kv dt{color:var(--ink3)}
+.kv dd{margin:0;color:var(--ink)}
+
+details{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 14px;background:var(--panel);font-size:13.5px}
+summary{cursor:pointer;font-weight:550;font-size:14px}
+details p,details ul{margin:8px 0 0;color:var(--ink2);line-height:1.6}
+details ul{padding-left:20px}
+
+/* Welcome hero — laptop → crest → car, matching welcome_screen() */
+.hero{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:0;padding:20px 0;text-align:center}
+.hero-graphic{display:flex;align-items:center;gap:20px;margin-bottom:28px}
+.hero-graphic svg{width:46px;height:46px;color:var(--ink)}
+.hero-graphic .crest-lg{width:72px;height:72px}
+.hero-graphic .dots-row{display:flex;gap:6px}
+.hero-graphic .dots-row i{width:4px;height:4px;border-radius:50%;background:var(--ink3)}
+.hero h1{font-size:42px;line-height:1.15;letter-spacing:-.03em}
+.hero .tagline{font-size:17px;margin-top:8px;color:var(--ink)}
+.hero .sub{font-size:14px;margin-top:12px;color:var(--ink2)}
+.hero .cta{margin-top:24px}
+.hero .help-link{margin-top:12px}
+.hero-foot{margin-top:auto;padding-bottom:20px;font-size:13px;color:var(--ink3);text-align:center}
+
+/* State tabs for the mockup toolbar */
+.state-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 auto 10px;max-width:900px}
+.state-tabs button{font-size:12px;padding:3px 10px;background:#1b1b1e;color:#ccc;border-color:#333;height:auto}
+.state-tabs button[aria-pressed=true]{background:#2c2f4a;border-color:#5b6ee1;color:#fff}
+.state{display:none}
+.state.on{display:flex;flex-direction:column;gap:16px}
+
+/* Modal */
+.modal-back{position:relative;background:#0008;border-radius:var(--r-lg);padding:24px;margin-top:4px}
+.modal{background:var(--bg);border:1px solid var(--line2);border-radius:var(--r-lg);padding:20px;max-width:440px;margin:auto;box-shadow:0 20px 50px -12px #000a}
+.modal h2{margin:0 0 8px;font-size:16px;font-weight:600}
+.modal p{margin:0;font-size:14px;color:var(--ink2);line-height:1.55}
+.modal .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* Phase strip for install progress */
+.phase-strip{display:flex;gap:4px;align-items:flex-start}
+.phase-strip .ph{flex:1;display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center}
+.phase-strip .ph .bar-seg{width:100%;height:4px;border-radius:2px;background:var(--line)}
+.phase-strip .ph.done .bar-seg{background:var(--ok)}
+.phase-strip .ph.active .bar-seg{background:var(--accent)}
+.phase-strip .ph span{font-size:11px;color:var(--ink3);line-height:1.3}
+.phase-strip .ph.done span,.phase-strip .ph.active span{color:var(--ink);font-weight:500}
+
+/* Step header inside content */
+.step-head{display:flex;flex-direction:column;gap:4px}
+</style>
+</head>
+<body>
+
+<!-- Inline SVG symbol library: Nactopus crest + Lucide icons (ISC license, see THIRD_PARTY_NOTICES.md) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-crest" viewBox="0 0 256 256">
+      <path fill="#eaf1f5" d="M18 25Q128 -5 238 25L233 105Q227 188 128 246Q29 188 23 105Z"/>
+      <path fill="#091119" d="M25 30Q128 3 231 30L226 105Q220 184 128 238Q36 184 30 105Z"/>
+      <g fill="#eaf1f5">
+        <path d="M104 101C85 101 69 92 51 71L54 94Q75 113 99 112Z M98 119Q75 120 56 105L61 125Q79 134 96 130Z M98 137Q86 141 66 137L75 153Q89 154 101 149Z M107 154Q98 161 82 163L94 177Q108 171 115 162Z"/>
+        <path d="M152 101C171 101 187 92 205 71L202 94Q181 113 157 112Z M158 119Q181 120 200 105L195 125Q177 134 160 130Z M158 137Q170 141 190 137L181 153Q167 154 155 149Z M149 154Q158 161 174 163L162 177Q148 171 141 162Z"/>
+        <path d="M128 43C96 43 79 67 90 94L104 124Q98 146 128 166Q158 146 152 124L166 94C177 67 160 43 128 43Z"/>
+      </g>
+      <path fill="#091119" d="M96 103L124 117Q110 126 96 103M160 103L132 117Q146 126 160 103"/>
+      <path fill="#39c6d6" d="M108 182L118 176L115 194ZM124 180L134 180L127 211ZM140 176L149 182L137 197Z"/>
+    </symbol>
+    <symbol id="i-car" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8"/><path d="M7 14h.01"/><path d="M17 14h.01"/><rect width="18" height="8" x="3" y="10" rx="2"/><path d="M5 18v2"/><path d="M19 18v2"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="16" r="1"/><rect x="3" y="10" width="18" height="12" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-package" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/><line x1="10" x2="8" y1="9" y2="9"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  </defs>
+</svg>
+
+<div class="toolbar" role="toolbar" aria-label="Mockup controls">
+  <label>Theme <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="hc">High contrast</option></select></label>
+  <label><input type="checkbox" id="narrow"> Minimum window (680 × 540)</label>
+  <nav aria-label="Screens"><a href="#welcome">Welcome</a><a href="#prepare">Prepare</a><a href="#device">Find &amp; Connect</a><a href="#compat">Check</a><a href="#review">Review</a><a href="#progress">Install</a><a href="#failure">Failure</a><a href="#finish">Finish</a></nav>
+</div>
+
+<main>
+
+<!-- ============ WELCOME ============ -->
+<section class="screen" id="welcome">
+  <div class="caption"><h2>Welcome</h2><p>Matches the shipped welcome screen: laptop → crest → car graphic, single headline, “Get started” and “What do I need?”. No step rail — the welcome screen sits before the wizard begins.</p></div>
+  <div class="win" style="grid-template-columns:1fr">
+    <div class="pane">
+      <div class="content" style="display:flex;flex-direction:column">
+        <div class="hero">
+          <div class="hero-graphic" aria-hidden="true">
+            <svg><use href="#i-laptop"/></svg>
+            <span class="dots-row"><i></i><i></i><i></i></span>
+            <svg class="crest-lg"><use href="#i-crest"/></svg>
+            <span class="dots-row"><i></i><i></i><i></i></span>
+            <svg><use href="#i-car"/></svg>
+          </div>
+          <h1>Nactopus for your NAC</h1>
+          <p class="tagline">Install and manage apps on your car’s display.</p>
+          <p class="sub">Park safely and connect both devices to the same Wi-Fi.</p>
+          <div class="cta"><button class="primary" style="height:42px;padding:0 24px;font-size:15px">Get started</button></div>
+          <div class="help-link"><button class="ghost">What do I need? &rsaquo;</button></div>
+        </div>
+        <div class="hero-foot">Requires authorized root SSH. The installer checks your exact hardware and firmware before installation.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PREPARE ============ -->
+<section class="screen" id="prepare">
+  <div class="caption"><h2>Prepare · Step 1</h2><p>Three acknowledgements matching <code>PrepareState</code> in controller.rs (parked, power, permission), plus the root-SSH requirement note. Release verification status appears inline — this checkout ships in the <em>Release not approved</em> state.</p></div>
+  <div class="state-tabs" data-group="w"><button aria-pressed="true" data-s="w1">Ready</button><button aria-pressed="false" data-s="w2">Release not approved (this checkout)</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item cur" aria-current="step" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="compact-head"><span>Step 1 of 8 · Prepare</span><span class="dots" aria-hidden="true"><i class="c"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="content"><div class="content-inner">
+        <div class="step-head">
+          <h1>Prepare your NAC</h1>
+          <p class="subtitle">Confirm these three things before connecting.</p>
+        </div>
+        <div class="state on" data-g="w" id="w1">
+          <div class="card">
+            <label class="check"><input type="checkbox" checked> The vehicle is safely parked</label>
+            <label class="check"><input type="checkbox" checked> The NAC has stable power throughout setup</label>
+            <label class="check"><input type="checkbox" checked> I own this NAC or have permission to service it</label>
+          </div>
+          <div class="note" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <span>Authorized root SSH is required. Set it up separately before connecting.</span>
+            <button class="ghost small">Access requirements</button>
+          </div>
+          <details><summary>What do I need?</summary><p>NAC Wave 4 on firmware 44.07.33.32, a computer on the same Wi-Fi, and an SSH key or password that already logs in as root. The installer never creates accounts or unlocks access.</p></details>
+        </div>
+        <div class="state" data-g="w" id="w2">
+          <div class="note bad" role="status"><b>This build can’t install yet</b>The release has no approved signing key, stock page checksum or hardware list. Nothing will be sent to your NAC. You can still search for it to confirm your network setup.</div>
+          <details open><summary>What’s missing</summary><ul><li>Release signing key not pinned</li><li>Approved stock page SHA-256 not set</li><li>Approved hardware list is empty</li></ul><p>Download an approved release from the Nactopus project page.</p></details>
+          <div class="card">
+            <label class="check"><input type="checkbox"> The vehicle is safely parked</label>
+            <label class="check"><input type="checkbox"> The NAC has stable power throughout setup</label>
+            <label class="check"><input type="checkbox"> I own this NAC or have permission to service it</label>
+          </div>
+        </div>
+      </div></div>
+      <div class="foot"><span class="sp"></span><button class="ghost">Cancel</button><button disabled>Back</button><button class="primary">Find my NAC</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FIND & CONNECT ============ -->
+<section class="screen" id="device">
+  <div class="caption"><h2>Find and Connect · Steps 2–3</h2><p>Discovery runs only when asked, on one chosen interface. Manual address is always available. Fingerprint is compared <em>before</em> any credential is sent — the installer reads the host key first, then asks you to confirm it, then asks how to sign in.</p></div>
+  <div class="state-tabs" data-group="d"><button aria-pressed="true" data-s="d1">Candidates found</button><button aria-pressed="false" data-s="d2">Nothing found</button><button aria-pressed="false" data-s="d3">Verify fingerprint</button><button aria-pressed="false" data-s="d4">Key changed</button><button aria-pressed="false" data-s="d5">Sign in</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item cur" aria-current="step" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="compact-head"><span>Step 2 of 8 · Find</span><span class="dots" aria-hidden="true"><i class="d"></i><i class="c"></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="content"><div class="content-inner">
+
+        <div class="state on" data-g="d" id="d1">
+          <div class="step-head"><h1>Find your NAC</h1><p class="subtitle">Connect your computer and car to the same Wi-Fi.</p></div>
+          <p class="lede">Found on Wi-Fi in the last 15 seconds. Pick the one in your car.</p>
+          <div class="list" role="radiogroup" aria-label="Devices found">
+            <label class="radio sel"><input type="radio" name="nac" checked><div><div class="t">nac-wave4</div><div class="s">192.168.1.42 · port 22 · seen 3 s ago</div></div><span></span></label>
+            <label class="radio"><input type="radio" name="nac"><div><div class="t">raspberrypi</div><div class="s">192.168.1.17 · port 22 · seen 9 s ago</div></div><span></span></label>
+          </div>
+          <p style="margin:0;display:flex;gap:16px;flex-wrap:wrap"><button class="link">Search again</button><button class="link">Enter an address instead</button></p>
+        </div>
+
+        <div class="state" data-g="d" id="d2">
+          <div class="step-head"><h1>Find your NAC</h1><p class="subtitle">Connect your computer and car to the same Wi-Fi.</p></div>
+          <div class="note warn"><b>No NAC found on Wi-Fi</b>Check that the car’s display is on and joined to the same network, then try again — or type its address below.</div>
+          <div class="card">
+            <div class="field"><label for="ifc">Network</label><select id="ifc"><option>Wi-Fi (en0) · 192.168.1.0/24</option><option>USB Ethernet (en7)</option></select></div>
+            <div style="display:flex;gap:12px;flex-wrap:wrap">
+              <div class="field" style="flex:1;min-width:180px"><label for="addr">Address</label><input id="addr" value="192.168.1.4x" aria-invalid="true" aria-describedby="addr-e"><span class="err" id="addr-e">Enter an IPv4 or IPv6 address, like 192.168.1.42.</span></div>
+              <div class="field" style="width:96px"><label for="port">Port</label><input id="port" value="22"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="state" data-g="d" id="d3">
+          <div class="step-head"><h1>Verify your NAC</h1><p class="subtitle">First time connecting to 192.168.1.42.</p></div>
+          <p class="lede">Compare this fingerprint with the one shown on the NAC (or your saved note). No password or key has been sent.</p>
+          <div class="card">
+            <dl class="kv"><dt>Address</dt><dd>192.168.1.42:22</dd><dt>Key type</dt><dd>ED25519</dd></dl>
+            <div><h2 style="margin-bottom:6px">Fingerprint</h2><div class="fp" aria-label="SHA-256 fingerprint">SHA256:4c1Q Rk9v 2mPz Aa7X n0Lw h3Ty 8uDs KqFe 5bJi WoYc</div></div>
+            <label class="check"><input type="checkbox"> I compared this fingerprint and it matches</label>
+          </div>
+        </div>
+
+        <div class="state" data-g="d" id="d4">
+          <div class="step-head"><h1>Host key changed</h1><p class="subtitle">The key for 192.168.1.42 does not match your saved pin.</p></div>
+          <div class="note bad" role="alert"><b>Connection stopped</b>192.168.1.42 now presents a different key than the one you approved on 12 Dec. This can happen after a firmware reset — or if another device is using this address.</div>
+          <div class="card">
+            <div><h2 style="margin-bottom:6px">Saved fingerprint</h2><div class="fp">SHA256:4c1Q Rk9v 2mPz Aa7X n0Lw h3Ty 8uDs KqFe 5bJi WoYc</div></div>
+            <div><h2 style="margin-bottom:6px">New fingerprint</h2><div class="fp">SHA256:Zt80 pLm2 Qe4R vB7n Hc1K x9Ws Ju3D fA6g Ny5T oE8i</div></div>
+            <p style="margin:0"><button class="link">Verify and replace the saved key…</button></p>
+          </div>
+        </div>
+
+        <div class="state" data-g="d" id="d5">
+          <div class="step-head"><h1>Sign in to your NAC</h1><p class="subtitle">Host key verified · 192.168.1.42.</p></div>
+          <p class="lede">Choose how to log in. Nothing is stored unless you use a key.</p>
+          <div class="list" role="radiogroup" aria-label="Sign-in method">
+            <label class="radio sel"><input type="radio" name="au" checked><div><div class="t">SSH agent</div><div class="s">ed25519 · marko@laptop</div></div><span></span></label>
+            <label class="radio"><input type="radio" name="au"><div><div class="t">Private key file</div><div class="s">Choose a file…</div></div><span></span></label>
+            <label class="radio"><input type="radio" name="au"><div><div class="t">Password for this session</div><div class="s">Forgotten when you close the installer</div></div><span></span></label>
+          </div>
+          <div class="note"><b>Setup status: Unknown</b>No documented marker shows how root access was set up. That’s fine — it doesn’t block installing.</div>
+        </div>
+
+      </div></div>
+      <div class="foot"><button class="ghost">Cancel</button><button>Back</button><span class="sp"></span><button class="primary">Connect</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ CHECK ============ -->
+<section class="screen" id="compat">
+  <div class="caption"><h2>Check · Step 4</h2><p>Read-only. Groups checks into three plain-language sections; only failures and unknowns open by default. Unknown is treated like blocked and says why. Matches <code>ChecksState</code> and the 120-second check TTL in controller.rs.</p></div>
+  <div class="state-tabs" data-group="c"><button aria-pressed="true" data-s="c1">All clear</button><button aria-pressed="false" data-s="c2">Blocked (this checkout’s matrix)</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item cur" aria-current="step" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="target" aria-label="Selected NAC"><span><b>nac-wave4</b> 192.168.1.42</span><span class="pill">Key <code>SHA256:4c1Q…WoYc</code></span><span class="pill">Checked 09:51</span></div>
+      <div class="compact-head"><span>Step 4 of 8 · Check</span><span class="dots" aria-hidden="true"><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="content"><div class="content-inner">
+        <div class="state on" data-g="c" id="c1">
+          <div class="step-head"><h1>Your NAC is ready</h1><p class="subtitle">All 17 checks passed. Nothing was changed on the unit.</p></div>
+          <div class="list">
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">Unit and firmware</div><div class="s">Wave 4 · firmware 44.07.33.32</div></div><span class="m">4 of 4</span></div>
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">System state</div><div class="s">No pending install, rescue idle, original pages intact</div></div><span class="m">7 of 7</span></div>
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">Space and resources</div><div class="s">212 MB free storage · temperature normal</div></div><span class="m">6 of 6</span></div>
+          </div>
+          <details><summary>Show every check</summary><p>Observed vs expected for each of the 17 checks.</p></details>
+        </div>
+        <div class="state" data-g="c" id="c2">
+          <div class="step-head"><h1>Nactopus can’t be installed on this NAC yet</h1><p class="subtitle">2 checks need attention. Nothing was changed on the unit.</p></div>
+          <div class="list">
+            <div class="row"><span class="ic bad">!</span><div><div class="t">Hardware not on the approved list</div><div class="s">This release approves no hardware yet. Wait for a release that lists your unit.</div></div><span class="m">Blocked</span></div>
+            <div class="row"><span class="ic q">?</span><div><div class="t">Original pages can’t be confirmed</div><div class="s">The release has no approved checksum to compare with, so the installer won’t risk a backup it can’t verify.</div></div><span class="m">Unknown</span></div>
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">15 other checks passed</div><div class="s">Firmware, system state, space</div></div><span class="m">15 of 17</span></div>
+          </div>
+          <div class="note"><b>What you can do</b>Save a report to share with the project, or close the installer. Your NAC is exactly as it was.</div>
+        </div>
+      </div></div>
+      <div class="foot"><button class="ghost">Cancel</button><button>Back</button><button>Check again</button><span class="sp"></span><button>Save report…</button><button class="primary">Continue to review</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ REVIEW ============ -->
+<section class="screen" id="review">
+  <div class="caption"><h2>Review · Step 5</h2><p>Reads top-down as a sentence: what, where, what’s backed up, what changes. Final confirm is a dialog with no default button — focus starts on “Go back”. Backup path matches <code>default_backup_path()</code> in controller.rs.</p></div>
+  <div class="state-tabs" data-group="r"><button aria-pressed="true" data-s="r1">Review</button><button aria-pressed="false" data-s="r2">Confirm dialog</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item done" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item cur" aria-current="step" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="target"><span><b>nac-wave4</b> 192.168.1.42</span><span class="pill">Key <code>SHA256:4c1Q…WoYc</code></span><span class="pill">Firmware 44.07.33.32</span><span class="pill">Nactopus 0.1.0</span></div>
+      <div class="compact-head"><span>Step 5 of 8 · Review</span><span class="dots" aria-hidden="true"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i><i></i></span></div>
+      <div class="content"><div class="content-inner">
+        <div class="state on" data-g="r" id="r1">
+          <div class="step-head"><h1>Protect and review</h1><p class="subtitle">Check your backup and the changes planned for this NAC.</p></div>
+          <p class="lede">Nothing has been written yet. Here is exactly what will happen.</p>
+
+          <h2>Install type</h2>
+          <div class="list" role="radiogroup" aria-label="Install type">
+            <label class="radio sel"><input type="radio" name="m" checked><div><div class="t">Fresh install</div><div class="s">No previous Nactopus found.</div></div><span></span></label>
+            <label class="radio" aria-disabled="true" style="opacity:.55"><input type="radio" name="m" disabled><div><div class="t">Reinstall · keep my data</div><div class="s">Available when an existing install is detected.</div></div><span></span></label>
+          </div>
+
+          <h2>Where Nactopus appears</h2>
+          <div class="field"><label for="pl" class="sr">Placement</label><select id="pl"><option>Applications › Nactopus (recommended)</option><option>Connectivity tile</option><option>Vehicle tile</option></select></div>
+
+          <h2>Backup of the original pages</h2>
+          <div class="list">
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">Encrypted backup verified</div><div class="s">~/Nactopus-backup.nacback</div></div><button class="link" style="justify-self:end">Change…</button></div>
+          </div>
+
+          <h2>What changes</h2>
+          <ul style="margin:0;padding-left:20px;color:var(--ink2);font-size:14px;line-height:1.8">
+            <li>6 system pages replaced; originals kept in the backup</li>
+            <li>Uses 38 MB of 212 MB free</li>
+            <li>You’ll restart the NAC by hand at the end</li>
+            <li>Remove any time from Nactopus › Settings, or restore the backup</li>
+          </ul>
+
+          <label class="check"><input type="checkbox"> I’ve reviewed this and want to install on nac-wave4</label>
+        </div>
+        <div class="state" data-g="r" id="r2">
+          <div class="modal-back"><div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="ct" aria-describedby="ct-d">
+            <h2 id="ct" style="font-size:16px;margin:0 0 8px;font-weight:600">Install Nactopus 0.1.0 on nac-wave4?</h2>
+            <p id="ct-d">The display may go blank for a moment. Keep the car on and this computer awake until the installer says it’s done.</p>
+            <div class="acts"><button class="focus-demo">Go back</button><button class="primary">Install</button></div>
+          </div></div>
+          <p style="font-size:12.5px;color:var(--ink3);margin:0">Focus starts on “Go back”. Enter does nothing until a button is focused; Esc = Go back. Focus is trapped inside the dialog and restored on close.</p>
+        </div>
+      </div></div>
+      <div class="foot"><button class="ghost">Cancel</button><button>Back</button><span class="sp"></span><button class="primary" disabled>Install…</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ INSTALL / PROGRESS ============ -->
+<section class="screen" id="progress">
+  <div class="caption"><h2>Install and Restart · Steps 6–7</h2><p>Six named phases matching <code>InstallPhase</code>, one current sentence, real bytes only when known. Cancel changes meaning at Commit and the copy says so — matching <code>lock_cancel</code> and <code>is_commit_or_later()</code>.</p></div>
+  <div class="state-tabs" data-group="p"><button aria-pressed="true" data-s="p1">Transferring</button><button aria-pressed="false" data-s="p2">Committing (locked)</button><button aria-pressed="false" data-s="p3">Restart by hand</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item done" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item done" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item cur" aria-current="step" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="target"><span><b>nac-wave4</b> 192.168.1.42</span><span class="pill">Nactopus 0.1.0</span></div>
+      <div class="compact-head"><span>Step 6 of 8 · Install</span><span class="dots" aria-hidden="true"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i><i></i><i></i></span></div>
+      <div class="content"><div class="content-inner">
+        <div class="state on" data-g="p" id="p1">
+          <div class="step-head"><h1>Install Nactopus</h1><p class="subtitle" aria-live="polite">Sending the bundle to your NAC — 14.2 of 31.0 MB.</p></div>
+          <div class="bar" role="progressbar" aria-valuenow="46" aria-valuemin="0" aria-valuemax="100" aria-label="Transfer progress"><i style="width:46%"></i></div>
+          <div class="phase-strip" aria-label="Install phases">
+            <div class="ph done"><div class="bar-seg"></div><span>Prepare</span></div>
+            <div class="ph done"><div class="bar-seg"></div><span>Build</span></div>
+            <div class="ph active"><div class="bar-seg"></div><span>Transfer</span></div>
+            <div class="ph"><div class="bar-seg"></div><span>Validate</span></div>
+            <div class="ph"><div class="bar-seg"></div><span>Commit</span></div>
+            <div class="ph"><div class="bar-seg"></div><span>Verify</span></div>
+          </div>
+          <div class="list">
+            <div class="row"><span class="ic ok">✓</span><div class="t">Prepare pages</div><span class="m">0:04</span></div>
+            <div class="row"><span class="ic ok">✓</span><div class="t">Build bundle</div><span class="m">0:11</span></div>
+            <div class="row"><span class="ic run"></span><div class="t">Transfer bundle</div><span class="m">0:38</span></div>
+            <div class="row"><span class="ic q"></span><div class="t" style="color:var(--ink3)">Validate on NAC</div><span></span></div>
+            <div class="row"><span class="ic q"></span><div class="t" style="color:var(--ink3)">Commit install</div><span></span></div>
+            <div class="row"><span class="ic q"></span><div class="t" style="color:var(--ink3)">Inspect result</div><span></span></div>
+          </div>
+          <details><summary>Details</summary><p style="font-family:var(--mono);font-size:12px">Sanitized, allowlisted events only.</p></details>
+        </div>
+        <div class="state" data-g="p" id="p2">
+          <div class="step-head"><h1>Finishing a safe step</h1><p class="subtitle" aria-live="polite">Switching to the new pages. This takes under a minute and can’t be interrupted safely.</p></div>
+          <div class="bar"><i style="width:100%;opacity:.5"></i></div>
+          <div class="note warn"><b>Keep the car on and this window open</b>If the connection drops, reopen the installer — it will pick up from the saved receipt.</div>
+        </div>
+        <div class="state" data-g="p" id="p3">
+          <div class="step-head"><h1>Restart your NAC</h1><p class="subtitle">Keep the vehicle parked and the NAC powered.</p></div>
+          <p class="lede">Installed. The NAC needs a restart to load Nactopus.</p>
+          <div class="card">
+            <ol style="padding-left:20px;font-size:15px;line-height:2;margin:0">
+              <li>Hold the phone button below the screen for <b>10 seconds</b>, then release.</li>
+              <li>Wait for the home screen to come back.</li>
+              <li>Select <b>My NAC has restarted</b>.</li>
+            </ol>
+            <button class="ghost small" style="align-self:flex-start">Restart later</button>
+          </div>
+          <p style="font-size:13.5px;color:var(--ink2);margin:0">The installer then reconnects and checks the key, new boot, version and services.</p>
+        </div>
+      </div></div>
+      <div class="foot"><span class="hint">Cancel is safe until Commit</span><span class="sp"></span><button>Cancel</button><button class="primary" disabled>Installing…</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FAILURE / RECOVERY ============ -->
+<section class="screen" id="failure">
+  <div class="caption"><h2>Failure and recovery</h2><p>One headline stating the unit’s actual state first, then the single next action. The four retry classes from <code>RetryClass</code> map to four layouts. “It didn’t open” routes to troubleshooting first — not directly to recovery.</p></div>
+  <div class="state-tabs" data-group="f"><button aria-pressed="true" data-s="f1">Before writes (fresh check)</button><button aria-pressed="false" data-s="f2">Needs your input</button><button aria-pressed="false" data-s="f3">Rolled back</button><button aria-pressed="false" data-s="f4">Manual recovery</button><button aria-pressed="false" data-s="f5">It didn’t open → troubleshoot</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item done" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item done" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item cur" aria-current="step" href="#progress" style="background:#c13a3d;color:#ffffff"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="target"><span><b>nac-wave4</b> 192.168.1.42</span><span class="pill">Nactopus 0.1.0</span></div>
+      <div class="compact-head"><span>Step 6 of 8 · Install stopped</span></div>
+      <div class="content"><div class="content-inner">
+        <div class="state on" data-g="f" id="f1">
+          <div class="step-head"><h1>Connection lost — your NAC wasn’t changed</h1><p class="subtitle">The transfer stopped at 14.2 MB, before anything was written.</p></div>
+          <p class="lede">Reconnect and the installer will re-check the unit before trying again.</p>
+          <div class="note"><b>Check</b>The car’s display is on and this computer is still on the same Wi-Fi.</div>
+        </div>
+        <div class="state" data-g="f" id="f2">
+          <div class="step-head"><h1>Sign-in was rejected</h1><p class="subtitle">The NAC refused the SSH agent key. Nothing was sent.</p></div>
+          <p class="lede">Choose another key or enter the session password.</p>
+        </div>
+        <div class="state" data-g="f" id="f3">
+          <div class="step-head"><h1>Install undone — original pages restored</h1><p class="subtitle">Validation on the NAC failed, so the installer put the original pages back and confirmed them against the backup.</p></div>
+          <div class="card"><dl class="kv"><dt>Stopped at</dt><dd>Validate on NAC</dd><dt>Reason</dt><dd>Bundle signature did not match on target</dd><dt>Unit state</dt><dd>Original, verified</dd></dl></div>
+        </div>
+        <div class="state" data-g="f" id="f4">
+          <div class="step-head"><h1>Your NAC needs manual recovery</h1></div>
+          <div class="note bad" role="alert"><b>Install stopped during Commit and couldn’t roll back automatically</b>The unit may show a blank Applications page. Its core functions (radio, phone, navigation) are not affected.</div>
+          <div class="card">
+            <h2>Do this next</h2>
+            <ol style="padding-left:20px;font-size:14.5px;line-height:1.8;margin:0">
+              <li>Keep the car parked and on.</li>
+              <li>Select <b>Restore from backup</b>. It uses your verified backup from 09:53.</li>
+              <li>If that fails, save a report and follow <button class="link">the recovery guide</button>.</li>
+            </ol>
+          </div>
+          <p style="font-size:13px;color:var(--ink3);margin:0">A receipt is saved. Reopening the installer returns here.</p>
+        </div>
+        <div class="state" data-g="f" id="f5">
+          <div class="step-head"><h1>Nactopus didn’t open — let’s check a few things</h1><p class="subtitle">The installer’s own checks passed. This is about what you see on the car’s display.</p></div>
+          <div class="card">
+            <h2>Try these first</h2>
+            <ol style="padding-left:20px;font-size:14.5px;line-height:1.8;margin:0">
+              <li>Look in <b>Applications › Nactopus</b> on the car’s display (or wherever you chose to place it).</li>
+              <li>If it’s not there, restart the NAC again — hold the phone button for 10 seconds.</li>
+              <li>Make sure the car is on the same Wi-Fi as this computer.</li>
+            </ol>
+          </div>
+          <div class="note"><b>Still not working?</b>Run diagnostics to check what the installer can see, or save a report to share with the project. Your NAC’s original pages are safe in the backup.</div>
+          <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0"><button class="primary">Run diagnostics</button><button>Save report…</button><button class="ghost">It opened after all</button></p>
+        </div>
+      </div></div>
+      <div class="foot"><button>Save report…</button><span class="sp"></span><button class="ghost">Close</button><button class="primary">Reconnect and check</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FINISH ============ -->
+<section class="screen" id="finish">
+  <div class="caption"><h2>Finish · Step 8</h2><p>Automated evidence and the user’s own on-screen check are listed separately; the headline only says “verified” when both hold. Matches <code>FinalOutcome</code>: Verified, PendingUserCheck, NeedsRecovery. “It didn’t open” routes to troubleshooting (see Failure screen), not directly to recovery.</p></div>
+  <div class="state-tabs" data-group="e"><button aria-pressed="true" data-s="e1">Verified</button><button aria-pressed="false" data-s="e2">Pending your check</button><button aria-pressed="false" data-s="e3">Restart later</button></div>
+  <div class="win">
+    <aside class="rail" aria-label="Installer steps">
+      <div class="brand"><svg aria-hidden="true"><use href="#i-crest"/></svg>Nactopus</div>
+      <div class="rail-group">Your NAC</div>
+      <a class="rail-item done" href="#prepare"><svg><use href="#i-car"/></svg>Prepare</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-wifi"/></svg>Find</a>
+      <a class="rail-item done" href="#device"><svg><use href="#i-lock"/></svg>Connect</a>
+      <a class="rail-item done" href="#compat"><svg><use href="#i-shield"/></svg>Check</a>
+      <div class="rail-group">Installation</div>
+      <a class="rail-item done" href="#review"><svg><use href="#i-package"/></svg>Review</a>
+      <a class="rail-item done" href="#progress"><svg><use href="#i-package"/></svg>Install</a>
+      <a class="rail-item done" href="#progress"><svg><use href="#i-activity"/></svg>Restart</a>
+      <a class="rail-item cur" aria-current="step" href="#finish"><svg><use href="#i-monitor"/></svg>Finish</a>
+      <div class="rail-spacer"></div>
+      <div class="rail-tools">
+        <button aria-label="Settings"><svg><use href="#i-settings"/></svg></button>
+        <button aria-label="Log"><svg><use href="#i-log"/></svg></button>
+        <button aria-label="About"><svg><use href="#i-info"/></svg></button>
+      </div>
+    </aside>
+    <div class="pane">
+      <div class="compact-head"><span>Step 8 of 8 · Finish</span><span class="dots" aria-hidden="true"><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="d"></i><i class="c"></i></span></div>
+      <div class="content"><div class="content-inner">
+        <div class="state on" data-g="e" id="e1">
+          <div class="step-head"><h1>Nactopus is installed!</h1><p class="subtitle">Everything is verified and ready to use on your car’s display.</p></div>
+          <p class="lede">Open it from Applications › Nactopus on the car’s display.</p>
+          <div class="list">
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">Installer checks</div><div class="s">Same key, new boot, version 0.1.0, services running</div></div><span></span></div>
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">You opened Nactopus on the display</div></div><span></span></div>
+          </div>
+          <p style="margin:0"><button class="link">Take the 1-minute tour</button></p>
+        </div>
+        <div class="state" data-g="e" id="e2">
+          <div class="step-head"><h1>Almost done</h1><p class="subtitle">Restart your NAC if you haven’t yet, then open Nactopus from Applications.</p></div>
+          <p class="lede">The installer confirmed everything it can see. Open Applications › Nactopus on the display and tell us what happened.</p>
+          <div class="list">
+            <div class="row"><span class="ic ok">✓</span><div><div class="t">Installer checks</div><div class="s">Same key, new boot, version 0.1.0, services running</div></div><span></span></div>
+            <div class="row"><span class="ic q"></span><div><div class="t">Your on-screen check</div><div class="s">Waiting for you</div></div><span></span></div>
+          </div>
+          <p style="display:flex;gap:8px;flex-wrap:wrap;margin:0"><button class="primary">It opened</button><button>It didn’t open</button><button class="ghost">I’ll confirm later</button></p>
+          <p style="font-size:12.5px;color:var(--ink3);margin:0">“It didn’t open” shows troubleshooting steps first — it does not jump straight to recovery.</p>
+        </div>
+        <div class="state" data-g="e" id="e3">
+          <div class="step-head"><h1>Installed — restart when convenient</h1><p class="subtitle">Nactopus loads after the next restart.</p></div>
+          <p class="lede">Reopen this installer afterwards to verify; it remembers this NAC.</p>
+        </div>
+      </div></div>
+      <div class="foot"><button>Save report…</button><button class="ghost">Start over</button><span class="sp"></span><button class="primary">Close</button></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script>
+const root = document.documentElement;
+document.getElementById('theme').onchange = e => root.dataset.theme = e.target.value;
+document.getElementById('narrow').onchange = e => document.body.classList.toggle('narrow', e.target.checked);
+
+document.querySelectorAll('.state-tabs').forEach(t => t.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const g = t.dataset.group;
+  t.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.querySelectorAll('.state[data-g="' + g + '"]').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+}));
+
+// Radio group: arrow keys move selection, one tab stop per group (roving tabindex)
+document.querySelectorAll('[role=radiogroup]').forEach(group => {
+  const radios = Array.from(group.querySelectorAll('input[type=radio]'));
+  radios.forEach((r, i) => {
+    r.tabIndex = r.checked ? 0 : -1;
+    r.addEventListener('change', () => {
+      radios.forEach(x => { x.tabIndex = x.checked ? 0 : -1; });
+      radios.forEach(x => x.closest('.radio')?.classList.toggle('sel', x.checked));
+    });
+    r.addEventListener('keydown', e => {
+      if (!['ArrowDown','ArrowRight','ArrowUp','ArrowLeft'].includes(e.key)) return;
+      e.preventDefault();
+      const dir = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : -1;
+      const next = radios[(i + dir + radios.length) % radios.length];
+      next.checked = true;
+      next.tabIndex = 0;
+      radios[i].tabIndex = -1;
+      next.dispatchEvent(new Event('change'));
+      next.focus();
+    });
+  });
+});
+</script>
+</body>
+</html>

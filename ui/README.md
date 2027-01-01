@@ -1,19 +1,24 @@
 # Nactopus UI (`ui/`)
 
-Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC Wave 3/4 HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store.
+Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC Wave 3/4 HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store. The bundled screenshots under `docs/screenshots/` are current 0.1.0 emulator/fixture captures with provenance documented in `docs/RELEASE_EVIDENCE.md`; they prove layout only, not target behavior.
 
 ## Structure
 
 - **`NactopusTheme.js`** — `.pragma library` design tokens (dark NAC chrome surfaces, oceanic teal-blue accent, semantic badges, automotive touch-target sizing, and safe `Style.ambiance` fallbacks).
-- **`NactopusApp.qml`** — Main shell loaded from **Applications › Connectivity** by default (`--tile vehicle` remains available as an optional override; `closeRequested()` signal, `shown` visibility flag, 120s background unload timer). Provides the left navigation sidebar with four views:
-  - **Store**: 2-column package card grid with category filter pills, source filter pills, third-party trust notices, and an offline banner (`"Offline — Connect Wi-Fi/Hotspot to browse Store"`).
-  - **Manage**: Offline-ready list of installed tweaks/apps with native `ToggleSwitch`, **Configure**, **Remove**, and `REBOOT NEEDED` badges.
-  - **Sources**: Manage the official source and user-added third-party repositories, toggle enabled state, remove non-official sources, and open **+ Add Source**.
-  - **Settings**: Repository overview, **Check for Updates**, **Rescue & Backup** status, and **About Nactopus**.
-- **`components/AddSourceSheet.qml`** — Modal sheet for adding a third-party repository URL (supports GitHub shorthand `https://github.com/<user>/<repo>`).
-- **`components/PackageCard.qml`** — Dual-mode (`"store"` card / `"manage"` row) touch-friendly package component.
-- **`components/PackageDetailSheet.qml`** — Modal sheet displaying description, firmware/hardware compatibility badges, third-party source trust notice, installed-package conflict warnings, and Install/Update/Remove/Configure actions.
-- **`components/DynamicSettingsView.qml`** — Dynamically renders native NAC controls (`ToggleSwitch`, `Slider`, and segmented choice bars) from a tweak's `settings_schema`.
+- **`NactopusApp.qml`** — Main shell embedded in the dedicated **Applications › Nactopus** tab by default (`--tile connectivity` and `--tile vehicle` remain optional; `closeRequested()` signal, `shown` visibility flag, 120s background unload timer). Provides the native top section switcher for Store, Installed, Sources and Settings, plus the embedded **My Apps** surface:
+  - **Store**: 2-column package card grid with category filter pills, source filter pills, trust/signature badges, offline banner (`"Offline — Connect Wi-Fi/Hotspot to browse Store"`), empty/error states and stable selection by source and ID across refresh.
+  - **Installed**: Offline-ready list of installed tweaks/apps with native `ToggleSwitch`, **Configure**, **Remove**, approval/plan steps and `REBOOT NEEDED` badges. Disabled/offline management still works.
+  - **Sources**: Manage the official source and user-added repositories, show stale/error/HTTP status and last attempt/success, preview canonical URL/publisher/package count/fingerprint/signature state before saving, pin only after explicit approval, reject changed keys until deliberate re-enrollment, and open **+ Add Source** by keyboard or pasted URL.
+  - **Settings**: Repository overview, **Check for Updates**, **Rescue & Backup** status, reinstall instructions when required, and **About Nactopus**.
+- **`MyApps.qml`** — Shared My Apps model owned by the Launcher row. The Store embeds it with `property var snapshot` and `signal closeRequested()`; it lists only enabled, compatible, healthy app packages with validated local entrypoints resolved from the installed root and package ID (rejecting links and path escapes) and has a useful empty/error state. There is no duplicate app registry.
+- **`AppHost.qml`** — Owned by Launcher; asks the daemon for a leased, read-only, content-addressed RAM mirror and loads its validated generation URL. The generation hashes every installed package file, so package-relative QML/JS imports inherit a new base URL after an update while identical content safely reuses Qt's cache. Supplies read-only settings via a copy, accepts `closeRequested()`, unloads on back/disable/update/removal/error and restores native focus. Arbitrary app QML is trusted code.
+- **`components/AddSourceSheet.qml`** — Full-screen sheet for entering `owner/repo`, a bare HTTPS GitHub repository URL, an explicit HTTPS catalog URL or a legacy feed, with **Check Source**, **Verified publisher** / **Not verified** states, a single **Add Source Anyway** confirmation for unverified sources, and a secondary **Advanced** verification-code page.
+- **`components/PlanApprovalSheet.qml`** — Ordered change plan with per-step action/package/source/from/to/reason, warnings, blocked/stale state, and explicit approval before `apply_plan`; stale plans require review again.
+- **`components/ConfirmActionSheet.qml`** — Confirmation sheet for settings resets and other unapproved additional changes (`confirmation_required`).
+- **`components/ReinstallSheet.qml`** — Full reinstall instructions for page-changing manager releases (`requires_reinstall`), without an Update Now self-update job.
+- **`components/PackageCard.qml`** — Dual-mode (`"store"` card / `"manage"` row) touch-friendly package component using plain-text untrusted metadata.
+- **`components/PackageDetailSheet.qml`** — Modal sheet displaying description, firmware/hardware compatibility badges, source trust/signature status, installed-package conflict warnings, and Install/Update/Remove/Configure actions with plan approval.
+- **`components/DynamicSettingsView.qml`** — Dynamically renders native NAC controls (`ToggleSwitch`, `Slider`, and segmented choice bars) from a tweak's `settings_schema` using the same validation rules as SDK and daemon; malformed third-party schema entries are ignored safely.
 - **`assets/nactopus-logo.png`** — 256×256 RGBA PNG logo (no QtSVG dependency on NAC).
 - **`icons/nactopus`**, **`nactopus_click`**, **`nactopus_disable`** — 192×141 RGBA extensionless PNG tile buttons generated by `tools/make_icons.py`.
 
@@ -29,22 +34,26 @@ Because QML on NAC cannot spawn processes directly, `NactopusApp.qml` communicat
      "daemon_alive": true,
      "heartbeat_ts": 1735426162,
      "nactopus_version": "0.1.0",
-     "repo_url": "https://raw.githubusercontent.com/rootedetc/nactopus-official-repo/main/index.json",
-     "device": { "wave": "Wave 4", "firmware": "44.07.33.32" },
-     "rescue": { "available": true, "backup_available": true, "last_backup": "2026-12-28 21:00" },
+     "repo_url": "https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json",
+     "device": { "wave": "Wave 4", "firmware": "44.07.33.32", "hardware": ["vp2"] },
+     "rescue": { "available": true, "backup_available": false, "last_backup": "Disabled (minimal NAND)" },
      "busy": false,
      "busy_pkg": "",
      "last_status": "",
      "last_request": { "id": "r-1735426162000", "action": "sync", "ok": true, "error": "" },
+     "last_result": null,
+     "sources": [ ... ],
      "catalog": [ ... ],
      "installed": [ ... ]
    }
    ```
+   `last_result` is null or `{id, ok, code, message, data}`. Source rows carry `stale`, `last_success`, `last_attempt`, `error_code` and `http_status`; installed rows add `launchable` and `entrypoint`. `update_prompt` drives the once-per-boot native prompt; **Skip for Now** dismisses it, reinstall-required Store releases show instructions and never create an Update Now job, and Update All excludes reinstall-only manager releases.
+
    The UI watches changes in `heartbeat_ts` against local elapsed time. A stale heartbeat for 25 seconds, three consecutive failed reads, or `daemon_alive: false` disables commands. Network connectivity is tracked separately. Rescue Guard uses `rescue.available`, while the backup badge uses `rescue.backup_available` and falls back to `last_backup` for older snapshots.
 
-   The UI sends one request at a time. The 15-second `ackTimeout` waits for a matching completion or a busy snapshot. Busy starts the 150-second `execTimeout` once. Only an idle snapshot with the matching `last_request.id` confirms completion. Check state before retrying a timed-out request.
+   The UI sends one request at a time. The 15-second `ackTimeout` waits for a matching completion or a busy snapshot. Busy starts the 150-second `execTimeout` once. Only an idle snapshot with the matching `last_request.id` confirms completion. Check state before retrying a timed-out request. Prevent duplicate requests, stale results, stuck busy states and modal overlap; preserve selection by source and ID across refresh.
 
-   A package marked `quarantined` cannot be toggled, installed or updated. A false `compatible` blocks installation and displays `compat_reason`. The detail sheet also checks firmware, hardware tags and conflicts in both directions. Configure uses the installed schema and preserves unsaved drafts across polls.
+   A package marked `quarantined` cannot be toggled, installed or updated. A false `compatible` blocks installation and displays `compat_reason`. The detail sheet also checks firmware, hardware tags and conflicts in both directions. Configure uses the installed schema and preserves unsaved drafts across polls; removed/incompatible settings require approval before reset.
 
 2. **Send Commands (`PUT file:///tmp/nactopus/req`)**
    Writes a single-line JSON request object:
@@ -53,10 +62,23 @@ Because QML on NAC cannot spawn processes directly, `NactopusApp.qml` communicat
    ```
    Supported actions emitted by the UI:
    - `sync`
-   - `create_backup`
-   - `install` (`package: "<pkgId>"`, optional `source_id: "<sourceId>"`)
-   - `update` / `uninstall` (`package: "<pkgId>"`)
-   - `enable` / `disable` (`package: "<pkgId>"`)
-   - `set_config` (`package: "<pkgId>"`, `values: { ... }`)
-   - `source_add` (`url: "<https-url>"`, optional `name: "<display-name>"`)
+   - `create_backup` (legacy refusal path; backups disabled for minimal NAND)
+   - `install` (`package: "<pkgId>"`, optional `source_id: "<sourceId>"`) / `update` / `uninstall` / `enable` / `disable` / `set_config` (`package`, `values`), or the approval flow through `plan` + `apply_plan`
+   - `plan` (`operation: "install|update|update_all|enable|disable|uninstall"`, `pkg`, `source_id` where applicable)
+   - `apply_plan` (`plan_token`)
+   - `source_preview` (`url`)
+   - `source_add` (`url`, `preview_token`, `fingerprint`) or legacy `url`/`name`
    - `source_remove` / `source_enable` / `source_disable` (`id: "<sourceId>"`)
+   - `update_all` / `enqueue` / `queue_cancel` / `dismiss_update_prompt` / `fetch_media` / `clear_media` for queue and media paths.
+
+### App launch mirrors (RAM only)
+
+`AppHost.qml` uses the separate serialized `PUT file:///tmp/nactopus/launch-req` channel for `prepare_launch`, `heartbeat_launch` and `release_launch`; these requests do not overwrite the Store's `last_result`. The daemon revalidates the installed app and rejects links, special files, traversal, incompatible/disabled packages and oversized trees. It copies the package into `/tmp/nactopus/launch/<id>-<generation>/` and returns a lease/result under `/tmp/nactopus/launch-results/`. AppHost reconstructs and verifies the URL rather than trusting a supplied path.
+
+The generation covers every regular package file plus the manifest and entrypoint. Relative imports therefore resolve inside the same generation, including components changed by an update or hook. Mirror data and leases are RAM-only; normal package installation/update remains the only NAND payload write path. Defaults allow 4 mirrors, 8 leases and 64 MiB (`NACTOPUS_LAUNCH_MAX_MIRRORS`, `NACTOPUS_LAUNCH_MAX_LEASES`, `NACTOPUS_LAUNCH_MAX_BYTES`), with a 300-second stale-lease TTL (`NACTOPUS_LAUNCH_LEASE_TTL`). Active mirrors are never evicted to make room; preparation fails with a retryable budget error instead. Absolute URLs, imports outside the package, and Qt module/plugin caches are not covered by this mechanism.
+
+## Notes for verification
+
+- Static host checks (`tests/test_ui.js`, `tests/acceptance/`, `tests/test_launcher.py`) cannot execute target Qt or prove its component-cache keying, touch/focus/translation behavior. Real target Qt relative imports before/after an in-process app update, mirror readability, RAM/lease cleanup, long translations, broken images, rapid taps, scrolling versus selection, sheet stacking, back navigation, focus restoration, launch offline and return without HMI restart remain **unverified** until exercised on a supported emulator/device and recorded separately in `docs/RELEASE_EVIDENCE.md`.
+- Metadata and descriptions are rendered as plain text; never render untrusted catalog text as rich text or URLs as executable actions.
+- My Apps and app entries execute trusted local QML with the manager's privileges; signing authenticates a publisher and provides no sandbox.

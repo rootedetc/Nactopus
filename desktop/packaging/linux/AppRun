@@ -1,0 +1,6 @@
+#!/bin/sh
+# AppImage entry point. Host GPU drivers (Mesa/NVIDIA/Vulkan) are left to the OS.
+set -eu
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+export LD_LIBRARY_PATH="$HERE/usr/lib:$HERE/usr/lib/nactopus${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$HERE/usr/bin/nactopus-installer" "$@"

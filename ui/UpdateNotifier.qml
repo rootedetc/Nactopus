@@ -29,7 +29,7 @@ Item {
     function promptKey(prompt) {
         if (!prompt) return ""
         var parts = []
-        if (prompt.self_update && prompt.self_update.available) {
+        if (actionableSelfUpdate(prompt)) {
             parts.push("self:" + String(prompt.self_update.version || ""))
         }
         var pkgs = prompt.package_updates || []
@@ -40,11 +40,17 @@ Item {
         return parts.join("|")
     }
 
+    function actionableSelfUpdate(prompt) {
+        return !!(prompt && prompt.self_update && prompt.self_update.available === true &&
+                  prompt.self_update.requires_reinstall !== true)
+    }
+
     function shouldShowPrompt(data) {
         if (!data || !data.update_prompt) return false
         var p = data.update_prompt
         if (!p.pending || p.dismissed) return false
         var key = promptKey(p)
+        if (key === "") return false
         if (notifier.localDismissed && key === notifier.dismissedPromptKey) return false
         return true
     }
@@ -72,6 +78,8 @@ Item {
     }
 
     function pollState() {
+        // Timer callbacks and stale loader events must not poll while the screen is hidden.
+        if (!notifier.shown) return
         try {
             var r = new XMLHttpRequest()
             r.onreadystatechange = function() {
@@ -113,7 +121,7 @@ Item {
             var p = (notifier.stateData && notifier.stateData.update_prompt) ? notifier.stateData.update_prompt : null
             notifier.dismissedPromptKey = promptKey(p)
             notifier.localDismissed = true
-            sendAction("update_all", { include_self: true })
+            sendAction("update_all", { include_self: notifier.actionableSelfUpdate(p) })
             notifier.openStoreRequested()
         } catch (e) {}
     }

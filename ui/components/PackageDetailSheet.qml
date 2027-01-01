@@ -39,6 +39,17 @@ Item {
     }
 
     readonly property bool isQuarantined: !!(pkg && pkg.quarantined === true)
+    readonly property bool verified: !!(pkg && pkg.verified === true && pkg.browse_only !== true && pkg.unsigned !== true &&
+        pkg.trusted_unsigned !== true && pkg.key_changed !== true && pkg.signature_verified !== false &&
+        pkg.error_code !== "bad_signature" && pkg.error_code !== "key_changed")
+    readonly property bool installAllowed: !pkg ? false :
+        (typeof pkg.install_allowed === "boolean" ? pkg.install_allowed :
+         (pkg.key_changed === true ? false :
+          (pkg.trusted_unsigned === true ? true :
+           (pkg.browse_only === true || pkg.unsigned === true ? false : pkg.verified === true))))
+    readonly property bool signatureFailure: !!(pkg && (pkg.key_changed === true || pkg.error_code === "bad_signature" ||
+        pkg.error_code === "key_changed" || String(pkg.signature_status || "").toLowerCase() === "invalid"))
+    readonly property bool isStale: !!(pkg && pkg.stale === true)
     readonly property bool isIncompatible: {
         if (!pkg) return false
         if (pkg.compatible === false || (pkg.compatibility && pkg.compatibility.compatible === false)) return true
@@ -55,7 +66,7 @@ Item {
 
     property bool busy: false
     property string statusMessage: ""
-    property real u: height / 631
+    property real u: height > 0 ? height / 631 : 1
 
     signal closeRequested()
     signal installRequested(var pkg)
@@ -145,10 +156,26 @@ Item {
 
     readonly property var conflicts: activeConflicts()
     readonly property bool thirdParty: !!pkg && pkg.official === false
+    readonly property string trustLabel: {
+        if (!pkg) return ""
+        if (thirdParty) {
+            if (verified) return "VERIFIED 3RD-PARTY"
+            if (installAllowed) return "UNSIGNED 3RD-PARTY"
+            return "3RD-PARTY · BROWSE-ONLY"
+        }
+        if (verified) return "VERIFIED OFFICIAL"
+        if (installAllowed) return "OFFICIAL"
+        return "OFFICIAL · BROWSE-ONLY"
+    }
     readonly property string warnings: {
         if (!pkg) return ""
         var notes = []
         if (thirdParty) notes.push("Third-party source: " + (pkg.source_name || pkg.source_id || "Unknown") + " — only install packages from maintainers you trust.")
+        if (signatureFailure) notes.push("Signature failure: publisher key changed or signature is invalid — do not install or update until re-enrolled.")
+        else if (!verified && installAllowed) notes.push("Unsigned source: packages can run code with system privileges on your head unit.")
+        else if (!verified) notes.push("Browse-only: source signature is not verified.")
+        if (verified && !installAllowed) notes.push("Browse-only: source policy disables installs and updates for this source.")
+        if (isStale) notes.push("Source cache is stale — refresh before installing or updating.")
         if (isQuarantined) notes.push("Quarantined: " + (pkg.quarantine_reason || "Installation blocked"))
         if (isIncompatible) notes.push(pkg.compat_reason || "Incompatible firmware or hardware")
         if (conflicts.length) notes.push("Conflicts with " + conflicts.join(", "))
@@ -187,9 +214,10 @@ Item {
         NacText {
             id: noteLabel
             anchors { right: parent.right; rightMargin: 24 * u; verticalCenter: parent.verticalCenter }
-            width: Math.min(implicitWidth, parent.width * 0.45)
-            color: sheet.thirdParty ? Theme.ambiance(Style, "color_orange", "#F59E0B") : Theme.ambiance(Style, "color_info", "#A8B5C2")
-            text: sheet.pkg ? (sheet.pkg.version || "") + "  ·  " + (sheet.thirdParty ? "3RD-PARTY" : "VERIFIED OFFICIAL") : ""
+            width: parent.width * 0.42
+            horizontalAlignment: Text.AlignRight
+            color: sheet.thirdParty || !sheet.verified ? Theme.ambiance(Style, "color_orange", "#F59E0B") : Theme.ambiance(Style, "color_info", "#A8B5C2")
+            text: sheet.pkg ? (sheet.pkg.version || "") + "  ·  " + sheet.trustLabel : ""
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -199,7 +227,7 @@ Item {
     }
     Quick.Flickable {
         id: bodyScroll
-        anchors { top: header.bottom; bottom: progress.top; left: parent.left; right: parent.right; leftMargin: 32 * u; rightMargin: 120 * u }
+        anchors { top: header.bottom; topMargin: 14 * u; bottom: progress.top; left: parent.left; right: parent.right; leftMargin: 32 * u; rightMargin: 120 * u }
         contentHeight: body.height + 24 * u
         boundsBehavior: Quick.Flickable.StopAtBounds
         clip: true
@@ -229,7 +257,7 @@ Item {
             }
             LabelButton {
                 visible: sheet.screenshots.length > 0
-                width: 390 * u; height: 72 * u
+                width: Math.max(240 * u, label.implicitWidth + 48 * u); height: 72 * u
                 text: sheet.requestedMediaPkgId ? "Reload Screenshots" : "Screenshots"
                 enabled: sheet.isOnline && sheet.daemonOnline
                 onClicked: sheet.requestMissingMedia()
@@ -239,12 +267,25 @@ Item {
                 spacing: 12 * u
                 Repeater {
                     model: sheet.screenshots
-                    Image {
-                        width: body.width / 4 - 12 * u; height: width * 0.56
-                        source: Theme.cachedMedia(sheet.mediaCache, modelData)
-                        asynchronous: true; cache: false
-                        fillMode: Image.PreserveAspectFit
-                        MouseArea { anchors.fill: parent; enabled: parent.status === Image.Ready; onClicked: sheet.lightboxIndex = index }
+                    Item {
+                        width: Math.max(0, body.width / 4 - 12 * u); height: width * 0.56
+                        Image {
+                            id: shotImage
+                            anchors.fill: parent
+                            source: Theme.cachedMedia(sheet.mediaCache, modelData)
+                            asynchronous: true; cache: false
+                            fillMode: Image.PreserveAspectFit
+                            MouseArea { anchors.fill: parent; enabled: shotImage.status === Image.Ready; onClicked: sheet.lightboxIndex = index }
+                        }
+                        NacText {
+                            anchors.centerIn: parent
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: shotImage.status === Image.Error
+                            size: 22 * u
+                            color: Theme.ambiance(Style, "color_info", "#A8B5C2")
+                            text: "Image unavailable"
+                        }
                     }
                 }
             }
@@ -274,10 +315,11 @@ Item {
         id: actions
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
         height: 84 * u
+        spacing: 24 * u
         LabelButton {
             width: 220 * u; height: parent.height
             visible: !sheet.currentJob.state && (!sheet.isInstalled || sheet.hasUpdate)
-            enabled: sheet.daemonOnline && !sheet.isExample && !sheet.isIncompatible && !sheet.isQuarantined && !sheet.conflicts.length
+            enabled: sheet.daemonOnline && !sheet.busy && sheet.installAllowed && !sheet.signatureFailure && !sheet.isExample && !sheet.isIncompatible && !sheet.isQuarantined && !sheet.isStale && !sheet.conflicts.length
             text: sheet.hasUpdate ? "Update" : "Install"
             onClicked: if (sheet.hasUpdate) sheet.updateRequested(sheet.pkg); else sheet.installRequested(sheet.pkg)
         }
@@ -296,7 +338,7 @@ Item {
         LabelButton {
             visible: sheet.isInstalled && !sheet.currentJob.state
             width: 200 * u; height: parent.height; text: "Remove"
-            enabled: sheet.daemonOnline
+            enabled: sheet.daemonOnline && !sheet.busy
             onClicked: sheet.removeRequested(sheet.pkg)
         }
         LabelButton { width: 180 * u; height: parent.height; text: "Close"; onClicked: sheet.closeRequested() }
@@ -308,10 +350,17 @@ Item {
         Rectangle { anchors.fill: parent; color: Theme.ambiance(Style, "global_content_background_color", "#000000") }
         MouseArea { anchors.fill: parent }
         Image {
+            id: lightboxImage
             anchors { fill: parent; bottomMargin: 88 * u }
-            source: lightbox.visible ? Theme.cachedMedia(sheet.mediaCache, sheet.screenshots[sheet.lightboxIndex]) : ""
+            source: lightbox.visible && sheet.lightboxIndex >= 0 && sheet.lightboxIndex < sheet.screenshots.length ? Theme.cachedMedia(sheet.mediaCache, sheet.screenshots[sheet.lightboxIndex]) : ""
             asynchronous: true; cache: false
             fillMode: Image.PreserveAspectFit
+        }
+        NacText {
+            anchors.centerIn: lightboxImage
+            size: 28 * u
+            visible: lightbox.visible && lightboxImage.status === Image.Error
+            text: "Image unavailable"
         }
         Row {
             anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }

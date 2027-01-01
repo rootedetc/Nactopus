@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Verified Official Nactopus Source</title>
+  <!-- Nactopus official shield crest -->
+  <g transform="translate(1 1) scale(0.215)">
+    <defs>
+      <path id="arms" d="M104 101C85 101 69 92 51 71L54 94Q75 113 99 112Z
+        M98 119Q75 120 56 105L61 125Q79 134 96 130Z
+        M98 137Q86 141 66 137L75 153Q89 154 101 149Z
+        M107 154Q98 161 82 163L94 177Q108 171 115 162Z"/>
+    </defs>
+    <path fill="#39c6d6" d="M14 23Q128 -10 242 23L236 106Q230 193 128 252Q26 193 20 106Z"/>
+    <path fill="#091119" d="M27 32Q128 5 229 32L224 105Q218 182 128 235Q38 182 32 105Z"/>
+    <g fill="#eaf1f5">
+      <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#arms"/>
+      <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#arms" transform="translate(256 0) scale(-1 1)"/>
+      <path d="M128 43C96 43 79 67 90 94L104 124Q98 146 128 166Q158 146 152 124L166 94C177 67 160 43 128 43Z"/>
+    </g>
+    <path fill="#091119" d="M96 103L124 117Q110 126 96 103M160 103L132 117Q146 126 160 103"/>
+    <path fill="#39c6d6" d="M108 182L118 176L115 194ZM124 180L134 180L127 211ZM140 176L149 182L137 197Z"/>
+  </g>
+  <!-- Bottom-right verified checkmark seal -->
+  <circle cx="48" cy="48" r="15" fill="#091119"/>
+  <circle cx="48" cy="48" r="12.5" fill="#39c6d6"/>
+  <path d="M41.5 48.2L46 52.7L55 43.2" fill="none" stroke="#091119" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

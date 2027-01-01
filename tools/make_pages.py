@@ -1,10 +1,11 @@
 """make_pages.py STOCK-FOLDER OUT-FOLDER [TILE]  - makes the changed Applications page out of the NAC's own file.
    make_pages.py inspect STOCK-FOLDER           - checks stock MD5 and tests connectivity/vehicle/tab placements.
 
-  INTERNET_0006SkinLogic.qml   Applications page: one more tile or tab, "Nactopus", and the Loader its app is shown in.
+  INTERNET_0006SkinLogic.qml   Applications page: one more tile or tab, "Nactopus", beside a
+                               "My Apps" launcher that loads the shared ui/MyApps.qml component.
                                TILE says where: connectivity = last tile of Connectivity,
                                vehicle = last tile of Vehicle Apps,
-                               tab = dedicated "Nactopus" tab in a UiKit TabView (default).
+                               tab = dedicated "Nactopus" and "My Apps" tabs in a UiKit TabView (default).
 
 Only lines are added, nothing of Peugeot's is changed or removed. Any other stock file than the one of firmware 44.07.33.32 is
 refused (checksum). The project itself holds no Peugeot file: the page is made on the PC from the file of the same NAC.
@@ -18,6 +19,7 @@ import sys
 from pathlib import Path
 
 VALID_TILES = ('connectivity', 'vehicle', 'tab')
+MY_APPS_QML = 'file:///opt/nactopus/ui/MyApps.qml'
 _TAB_HINT_RE = re.compile(r'\b(TabView|Tab|tabs|TabBar|tabBar|selectActiveTab|onTabStateChanged)\b')
 
 
@@ -42,51 +44,106 @@ LOADER_ANCHOR = '''    }
 
     onTabStateChanged: helper.selectActiveTab()'''
 
-LOADER_SNIPPET = '''
-        // NACTOPUS 2 of 2: own app, loaded on tap, unloaded on close, asleep while another screen is shown
-        Loader {
+def make_loader_snippet(tile, tab_target=None):
+    """Build the Loader block inserted before onTabStateChanged for the chosen TILE.
+
+    In tab mode, ``tab_target`` is the stock TabView's ``(id, appended_index)``. The
+    background UpdateNotifier stays unloaded while that tab is active (the embedded app
+    shows its own UpdatePromptDialog), and Update Now selects it instead of loading a
+    second full NactopusApp over the TabView.
+    """
+    if tile == 'tab':
+        if tab_target is None:
+            raise ValueError('tab_target is required for tab mode')
+        tabview_id, tab_index = tab_target
+        loader_comment = 'own app, loaded in its tab, asleep while another screen is shown'
+        prompt_active = f'!nactopusLoader.active && {tabview_id}.currentIndex !== {tab_index}'
+        open_store = f'{tabview_id}.switchToTab({tab_index})'
+        tab_show_line = '                if (nactopusTab.content) nactopusTab.content.shown = true\n'
+        tab_hide_line = '                if (nactopusTab.content) nactopusTab.content.shown = false\n'
+        myapps_show_line = '                if (myAppsTab.content) myAppsTab.content.shown = true\n'
+        myapps_hide_line = '                if (myAppsTab.content) myAppsTab.content.shown = false\n'
+    else:
+        loader_comment = 'own app, loaded on tap, unloaded on close, asleep while another screen is shown'
+        prompt_active = '!nactopusLoader.active'
+        open_store = 'nactopusLoader.active = true'
+        tab_show_line = ''
+        tab_hide_line = ''
+        myapps_show_line = '                if (myAppsLoader.item) myAppsLoader.item.shown = true\n'
+        myapps_hide_line = '                if (myAppsLoader.item) myAppsLoader.item.shown = false\n'
+    return f'''
+        // NACTOPUS 2 of 2: {loader_comment}
+        Loader {{
             id: nactopusLoader
             anchors.fill: parent
             active: false
             source: "file:///opt/nactopus/ui/NactopusApp.qml"
-            onStatusChanged: if (status === Loader.Error) {
+            onStatusChanged: if (status === Loader.Error) {{
                 active = false
                 var note = new XMLHttpRequest(); note.open("PUT", "file:///tmp/nactopus/broken"); note.send("NactopusApp.qml")
-            }
-        }
-        Connections {
+            }}
+        }}
+        Connections {{
             target: nactopusLoader.item
             ignoreUnknownSignals: true
             onCloseRequested: nactopusLoader.active = false
-        }
+        }}
         // NACTOPUS 2b: fault-isolated background update prompt notifier
-        Loader {
+        Loader {{
             id: nactopusPromptLoader
             anchors.fill: parent
+            // Start with the page's visibility, then latch screenManager transitions.
+            // A loader reactivation while hidden must not reset the notifier to shown.
+            property bool nactopusScreenShown: parent.visible
             asynchronous: true
-            active: !nactopusLoader.active
+            active: {prompt_active}
             source: "file:///opt/nactopus/ui/UpdateNotifier.qml"
-            onStatusChanged: if (status === Loader.Error) {
+            onLoaded: if (item) item.shown = nactopusScreenShown && active
+            onActiveChanged: if (item) item.shown = nactopusScreenShown && active
+            onNactopusScreenShownChanged: if (item) item.shown = nactopusScreenShown && active
+            onStatusChanged: if (status === Loader.Error) {{
                 active = false
-            }
-        }
-        Connections {
+            }}
+        }}
+        Connections {{
             target: nactopusPromptLoader.item
             ignoreUnknownSignals: true
-            onOpenStoreRequested: nactopusLoader.active = true
-        }
-        Connections {
+            onOpenStoreRequested: {open_store}
+        }}
+        Connections {{
             target: screenManager
             ignoreUnknownSignals: true
-            onSgnShowing: {
+            onSgnShowing: {{
+                nactopusPromptLoader.nactopusScreenShown = true
                 if (nactopusLoader.item) nactopusLoader.item.shown = true
-                if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = true
-            }
-            onSgnHiding: {
+{tab_show_line}{myapps_show_line}                if (nactopusPromptLoader.item)
+                    nactopusPromptLoader.item.shown = nactopusPromptLoader.nactopusScreenShown && nactopusPromptLoader.active
+            }}
+            onSgnHiding: {{
+                nactopusPromptLoader.nactopusScreenShown = false
                 if (nactopusLoader.item) nactopusLoader.item.shown = false
-                if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = false
-            }
-        }
+{tab_hide_line}{myapps_hide_line}                if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = false
+            }}
+        }}
+        // NACTOPUS 2c: shared My Apps launcher, unloaded on close with native focus restored
+        Loader {{
+            id: myAppsLoader
+            anchors.fill: parent
+            active: false
+            source: "{MY_APPS_QML}"
+            onStatusChanged: if (status === Loader.Error) {{
+                active = false
+                var note = new XMLHttpRequest(); note.open("PUT", "file:///tmp/nactopus/broken"); note.send("MyApps.qml")
+            }}
+        }}
+        Connections {{
+            target: myAppsLoader.item
+            ignoreUnknownSignals: true
+            onCloseRequested: {{
+                myAppsLoader.active = false
+                if (myAppsLoader.parent) myAppsLoader.parent.forceActiveFocus()
+            }}
+        }}
 '''
 
 
@@ -129,62 +186,91 @@ def _scan_qml_tokens(text):
         i += 1
 
 
-def find_tabview_tabs_close(text):
-    """Locate the closing ']' of `tabs: [ ... ]` inside a `TabView { ... }` containing at least one `Tab {`.
+def find_tabview_tabs_close(text, with_target=False):
+    """Locate the closing ']' of `tabs: [ ... ]` inside a `TabView { ... }` containing a `Tab {`.
 
-    Returns (close_index, item_indent, needs_comma) or None if not found.
+    Returns (close_index, item_indent, needs_comma) or None if not found. With
+    ``with_target=True``, also returns the TabView id and its top-level Tab count so
+    callers can address the appended tab without assuming an id or a fixed index.
     """
     tokens = list(_scan_qml_tokens(text))
     total = len(tokens)
     idx = 0
     while idx < total:
         kind, val, _, _ = tokens[idx]
-        if kind == 'ident' and val == 'TabView' and idx + 1 < total and tokens[idx + 1][1] == '{':
-            # Scan inside this TabView { ... }
-            brace_depth = 1
-            j = idx + 2
-            while j < total and brace_depth > 0:
-                tk_kind, tk_val, _, _ = tokens[j]
-                if tk_val == '{':
-                    brace_depth += 1
-                elif tk_val == '}':
-                    brace_depth -= 1
-                elif (brace_depth == 1 and tk_kind == 'ident' and tk_val == 'tabs'
-                      and j + 2 < total and tokens[j + 1][1] == ':' and tokens[j + 2][1] == '['):
-                    bdepth = 1
-                    k = j + 3
-                    has_tab = False
-                    last_tab_pos = None
-                    while k < total and bdepth > 0:
-                        k_kind, k_val, k_start, _ = tokens[k]
-                        if k_val == '[':
-                            bdepth += 1
-                        elif k_val == ']':
-                            bdepth -= 1
-                            if bdepth == 0:
-                                break
-                        elif (bdepth == 1 and k_kind == 'ident' and k_val == 'Tab'
-                              and k + 1 < total and tokens[k + 1][1] == '{'):
-                            has_tab = True
-                            last_tab_pos = k_start
-                        k += 1
-                    if bdepth == 0 and has_tab:
-                        close_idx = tokens[k][2]
-                        prev_val = tokens[k - 1][1] if k > j + 3 else ''
-                        needs_comma = prev_val != ','
-                        # Detect indentation from the last Tab { line (fallback: close line + 4 spaces)
-                        ref_pos = last_tab_pos if last_tab_pos is not None else close_idx
-                        line_start = text.rfind('\n', 0, ref_pos) + 1
-                        indent_match = re.match(r'[ \t]*', text[line_start:ref_pos])
-                        item_indent = indent_match.group(0) if indent_match else '    '
-                        if last_tab_pos is None:
-                            item_indent += '    '
-                        return close_idx, item_indent, needs_comma
-                    j = k
-                j += 1
-            idx = j
+        if not (kind == 'ident' and val == 'TabView'
+                and idx + 1 < total and tokens[idx + 1][1] == '{'):
+            idx += 1
             continue
-        idx += 1
+
+        # Scan the complete TabView so an id declared after `tabs` is still found.
+        brace_depth = 1
+        j = idx + 2
+        tabview_id = None
+        found = None
+        while j < total and brace_depth > 0:
+            tk_kind, tk_val, _, _ = tokens[j]
+            if tk_val == '{':
+                brace_depth += 1
+                j += 1
+                continue
+            if tk_val == '}':
+                brace_depth -= 1
+                j += 1
+                continue
+            if (brace_depth == 1 and tk_kind == 'ident' and tk_val == 'id'
+                    and j + 2 < total and tokens[j + 1][1] == ':'
+                    and tokens[j + 2][0] == 'ident'):
+                tabview_id = tokens[j + 2][1]
+                j += 3
+                continue
+            if not (brace_depth == 1 and tk_kind == 'ident' and tk_val == 'tabs'
+                    and j + 2 < total and tokens[j + 1][1] == ':'
+                    and tokens[j + 2][1] == '['):
+                j += 1
+                continue
+
+            bracket_depth = 1
+            item_brace_depth = 0
+            k = j + 3
+            tab_count = 0
+            last_tab_pos = None
+            while k < total and bracket_depth > 0:
+                k_kind, k_val, k_start, _ = tokens[k]
+                if k_val == '[':
+                    bracket_depth += 1
+                elif k_val == ']':
+                    bracket_depth -= 1
+                    if bracket_depth == 0:
+                        break
+                elif k_val == '{':
+                    item_brace_depth += 1
+                elif k_val == '}':
+                    if item_brace_depth > 0:
+                        item_brace_depth -= 1
+                elif (bracket_depth == 1 and item_brace_depth == 0
+                      and k_kind == 'ident' and k_val == 'Tab'
+                      and k + 1 < total and tokens[k + 1][1] == '{'):
+                    tab_count += 1
+                    last_tab_pos = k_start
+                k += 1
+
+            if bracket_depth == 0 and tab_count:
+                close_idx = tokens[k][2]
+                prev_val = tokens[k - 1][1] if k > j + 3 else ''
+                needs_comma = prev_val != ','
+                # Detect indentation from the last top-level Tab { line.
+                line_start = text.rfind('\n', 0, last_tab_pos) + 1
+                indent_match = re.match(r'[ \t]*', text[line_start:last_tab_pos])
+                item_indent = indent_match.group(0) if indent_match else '    '
+                found = (close_idx, item_indent, needs_comma, tab_count)
+            j = k + 1
+
+        if found is not None:
+            close_idx, item_indent, needs_comma, tab_count = found
+            result = (close_idx, item_indent, needs_comma)
+            return result + ((tabview_id, tab_count) if with_target else ())
+        idx = max(j, idx + 1)
     return None
 
 
@@ -206,29 +292,41 @@ def _add_tab_entry(text):
     snippet = (
         f'{indent}// NACTOPUS 1 of 2: own tab (directly embedded)\n'
         f'{indent}{comma_prefix}Tab {{\n'
+        f'{inner}id: nactopusTab\n'
         f'{inner}name: "Nactopus"\n'
         f'{inner}showTabButton: true\n'
         f'{inner}unloadContentWhenHidden: true\n'
         f'{inner}asynchronousLoading: false\n'
         f'{inner}enableTransitions: false\n'
-        f'{inner}contentComponent: Item {{\n'
-        f'{inner2}Loader {{\n'
-        f'{inner3}id: nactopusTabLoader\n'
-        f'{inner3}anchors.fill: parent\n'
-        f'{inner3}source: "file:///opt/nactopus/ui/NactopusApp.qml"\n'
-        f'{inner3}onLoaded: if (item) item.embedded = true\n'
-        f'{inner3}onStatusChanged: if (status === Loader.Error) {{\n'
-        f'{inner3}    active = false\n'
-        f'{inner3}    var note = new XMLHttpRequest()\n'
-        f'{inner3}    note.open("PUT", "file:///tmp/nactopus/broken")\n'
-        f'{inner3}    note.send("NactopusApp.qml")\n'
-        f'{inner3}}}\n'
+        f'{inner}contentUrl: "file:///opt/nactopus/ui/NactopusApp.qml"\n'
+        f'{inner}onStatusChanged: {{\n'
+        f'{inner2}if (status === Loader.Ready && content) {{\n'
+        f'{inner3}content.embedded = true\n'
+        f'{inner3}content.shown = nactopusPromptLoader.nactopusScreenShown\n'
+        f'{inner2}}} else if (status === Loader.Error) {{\n'
+        f'{inner3}var note = new XMLHttpRequest()\n'
+        f'{inner3}note.open("PUT", "file:///tmp/nactopus/broken")\n'
+        f'{inner3}note.send("NactopusApp.qml")\n'
         f'{inner2}}}\n'
-        f'{inner2}Connections {{\n'
-        f'{inner3}target: screenManager\n'
-        f'{inner3}ignoreUnknownSignals: true\n'
-        f'{inner3}onSgnShowing: if (nactopusTabLoader.item) nactopusTabLoader.item.shown = true\n'
-        f'{inner3}onSgnHiding: if (nactopusTabLoader.item) nactopusTabLoader.item.shown = false\n'
+        f'{inner}}}\n'
+        f'{indent}}},\n'
+        f'{indent}// NACTOPUS 1b: My Apps tab (shared MyApps.qml model)\n'
+        f'{indent}Tab {{\n'
+        f'{inner}id: myAppsTab\n'
+        f'{inner}name: "My Apps"\n'
+        f'{inner}showTabButton: true\n'
+        f'{inner}unloadContentWhenHidden: true\n'
+        f'{inner}asynchronousLoading: false\n'
+        f'{inner}enableTransitions: false\n'
+        f'{inner}contentUrl: "{MY_APPS_QML}"\n'
+        f'{inner}onStatusChanged: {{\n'
+        f'{inner2}if (status === Loader.Ready && content) {{\n'
+        f'{inner3}content.embedded = true\n'
+        f'{inner3}content.shown = nactopusPromptLoader.nactopusScreenShown\n'
+        f'{inner2}}} else if (status === Loader.Error) {{\n'
+        f'{inner3}var note = new XMLHttpRequest()\n'
+        f'{inner3}note.open("PUT", "file:///tmp/nactopus/broken")\n'
+        f'{inner3}note.send("MyApps.qml")\n'
         f'{inner2}}}\n'
         f'{inner}}}\n'
         f'{indent}}}\n'
@@ -237,7 +335,18 @@ def _add_tab_entry(text):
 
 
 def applications(text, tile):
+    tab_target = None
     if tile == 'tab':
+        found = find_tabview_tabs_close(text, with_target=True)
+        if found is not None:
+            tabview_id, tab_index = found[3], found[4]
+            if not tabview_id:
+                raise SystemExit(
+                    'tile=tab requires an id on the stock TabView so Update Now can select '
+                    'the appended tab; nothing written. Run `python3 tools/make_pages.py '
+                    'inspect <stock-folder>`, or use `--tile connectivity` / `--tile vehicle`.'
+                )
+            tab_target = (tabview_id, tab_index)
         text = _add_tab_entry(text)
     elif tile in LAST_TILE:
         text = add(text, LAST_TILE[tile], '''
@@ -247,10 +356,16 @@ def applications(text, tile):
                                     text: "Nactopus"
                                     onClicked: nactopusLoader.active = true
                                 }
+                                // NACTOPUS 1b: My Apps tile beside Nactopus
+                                TwoToneButton {
+                                    directSource: "file:///opt/nactopus/ui/icons/nactopus"
+                                    text: "My Apps"
+                                    onClicked: myAppsLoader.active = true
+                                }
 ''')
     else:
         raise SystemExit(f'tile={tile}: it can be connectivity, vehicle, or tab, nothing written')
-    return add(text, LOADER_ANCHOR, LOADER_SNIPPET, after=False)
+    return add(text, LOADER_ANCHOR, make_loader_snippet(tile, tab_target), after=False)
 
 
 PAGES = (

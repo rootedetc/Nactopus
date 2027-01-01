@@ -19,12 +19,17 @@ Item {
     signal skipRequested()
 
     readonly property var selfUpdateInfo: (updatePrompt && updatePrompt.self_update) ? updatePrompt.self_update : null
-    readonly property bool hasSelfUpdate: !!(selfUpdateInfo && selfUpdateInfo.available)
+    readonly property bool reinstallOnlySelf: !!(selfUpdateInfo && selfUpdateInfo.requires_reinstall === true)
+    readonly property bool hasSelfUpdate: !!(selfUpdateInfo && selfUpdateInfo.available && selfUpdateInfo.requires_reinstall !== true)
     readonly property var packageUpdates: (updatePrompt && updatePrompt.package_updates) ? updatePrompt.package_updates : []
     readonly property int totalUpdates: {
-        if (updatePrompt && typeof updatePrompt.total_count === "number" && updatePrompt.total_count > 0)
+        var computed = (hasSelfUpdate ? 1 : 0) + packageUpdates.length
+        if (updatePrompt && typeof updatePrompt.total_count === "number" && updatePrompt.total_count > 0) {
+            if (reinstallOnlySelf && selfUpdateInfo && selfUpdateInfo.available === true)
+                return Math.max(0, updatePrompt.total_count - 1)
             return updatePrompt.total_count
-        return (hasSelfUpdate ? 1 : 0) + packageUpdates.length
+        }
+        return computed
     }
     readonly property string selfChangelogText: hasSelfUpdate ? Theme.formatChangelog(selfUpdateInfo.changelog) : ""
 
@@ -42,17 +47,18 @@ Item {
         anchors { left: heading.left; top: heading.bottom }
         size: 28 * u
         color: dialog.daemonOnline ? Theme.ambiance(Style, "color_info", "#A8B5C2") : Theme.ambiance(Style, "color_orange", "#F59E0B")
-        text: dialog.totalUpdates + " updates" + (dialog.daemonOnline ? "" : "  ·  Offline")
+        text: (dialog.totalUpdates === 1 ? "1 update" : dialog.totalUpdates + " updates") + (dialog.daemonOnline ? "" : "  ·  Offline")
     }
     Quick.Flickable {
         id: updates
-        anchors { top: note.bottom; left: heading.left; right: parent.right; rightMargin: 120 * u; bottom: actions.top }
+        anchors { top: note.bottom; topMargin: 14 * u; left: heading.left; right: parent.right; rightMargin: 120 * u; bottom: actions.top }
         clip: true
         contentHeight: entries.height
         boundsBehavior: Quick.Flickable.StopAtBounds
         Column {
             id: entries
             width: updates.width
+            spacing: 12 * u
             NacText {
                 visible: dialog.hasSelfUpdate
                 width: parent.width; size: 30 * u
@@ -61,6 +67,7 @@ Item {
                 wrapMode: Text.Wrap
                 text: visible ? "Nactopus Store  " + dialog.selfUpdateInfo.version + "\n" + dialog.selfChangelogText : ""
             }
+            Item { width: 1; height: 8 * u; visible: dialog.hasSelfUpdate }
             Repeater {
                 model: dialog.packageUpdates
                 Item {
@@ -69,7 +76,7 @@ Item {
                     NacText {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width; size: 32 * u
-                        text: (modelData.name || modelData.id) + "    " + modelData.from + " → " + modelData.to
+                        text: modelData ? (modelData.name || modelData.id) + "    " + modelData.from + " → " + modelData.to : ""
                     }
                 }
             }
@@ -86,6 +93,7 @@ Item {
         id: actions
         anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
         height: 84 * u
+        spacing: 24 * u
         LabelButton {
             width: 320 * u; height: parent.height; text: "Update Now"
             enabled: dialog.daemonOnline && !dialog.busy

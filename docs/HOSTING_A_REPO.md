@@ -1,47 +1,19 @@
 # Hosting and publishing a Nactopus Repository
 
-Anyone can publish packages for Nactopus on GitHub or any HTTPS host without changing Nactopus itself. The first-release path is the reusable composite GitHub publisher at the repository root (`action.yml`, implemented by `tools/publish.py`), pinned by full commit SHA. It produces a `nactopus.json` catalog plus release assets and works without signing keys by default; repository signing is optional. The legacy `init_repo.py` / `pack_pkg.py` raw `index.json` workflow remains supported for existing feeds.
+Anyone can publish packages for Nactopus on GitHub or any HTTPS host without changing Nactopus itself. The 0.1.0 path is the reusable composite GitHub publisher at the repository root (`action.yml`, implemented by `tools/publish.py`), pinned by full commit SHA. It produces a `nactopus.json` catalog plus release assets and works without signing keys by default; repository signing is optional. The legacy `init_repo.py` / `pack_pkg.py` raw `index.json` workflow remains supported for existing feeds.
 
-Signing (when used) authenticates a publisher and gives no isolation: hooks run with system privileges on the car. Users should add sources only after previewing them and comparing the displayed fingerprint over an independent channel for signed releases. Never commit private keys, fabricate fingerprints or treat a remote flag as proof of verification.
+Signing (when used) authenticates a publisher and gives no isolation: hooks run with system privileges on the car. Users should add sources only after **Check Source**; for signed releases, compare the source-check/CLI fingerprint over an independent channel when independent verification is required. The touch flow uses a plain-language **Add Source Anyway** confirmation for unsigned third-party sources, which is explicit trust rather than cryptographic verification. Never commit private keys, fabricate fingerprints or treat a remote flag or directory listing as proof of verification.
 
 ## 1. Publish with the reusable GitHub action
 
-The composite action lives at the repository root and can be called from a publisher repository. A complete sample caller workflow is provided in `tools/publisher/publish.yml` (documented in `tools/publisher/README.md`); replace its placeholder action commit SHA with the reviewed full commit SHA. The essential shape is:
+Copy the [sample workflow](../tools/publisher/publish.yml) into `.github/workflows/publish.yml` in your package repository. The sample runs validation through the Nactopus action, so your repository only needs the package files and changelog.
 
-```yaml
-name: Publish Nactopus repository
+1. Replace the placeholder commit with `e4d2cd2e9d907ee0ad2057b3f150a0920a60deb2`, a published version of the Nactopus action. Set the package paths and add matching tag and package version headings to your changelog.
+2. Set `initial_release: 'true'` for your first catalog. Leave `dry_run: 'true'` for the first check. The workflow builds and validates the packages without publishing.
+3. When the check passes, use `dry_run: 'false'`. Use `draft_only: 'true'` if you want to inspect the uploaded files before making the release public. Set `initial_release: 'false'` for later releases.
+4. After publication, add your GitHub repository as a source in Nactopus. See the [Sources guide](SOURCES.md) for adding it manually and submitting it to Discover.
 
-on:
-  push:
-    tags: ["v*"]
-
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<full-commit-sha> # pin by full commit SHA
-      - run: python3 tools/nactopus.py validate packages/hello
-
-  publish:
-    needs: validate
-    environment: protected-release
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@<full-commit-sha> # pin by full commit SHA
-      - uses: <NACTOPUS_OWNER>/<NACTOPUS_REPO>@<full-commit-sha>
-        id: publish
-        with:
-          packages: '["packages/hello","packages/base"]'
-          tag: ${{ github.ref_name }}
-          changelog: CHANGELOG.md
-          dry_run: 'true'   # default true; use 'false' only in the protected release job
-          draft_only: 'false' # 'true' with dry_run: 'false' uploads/verifies a retained draft only
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional signing secret: unset/empty publishes unsigned with SHA256SUMS.
-          NACTOPUS_SIGNING_KEY_PEM: ${{ secrets.NACTOPUS_SIGNING_KEY_PEM }}
-```
+The sample uses a protected `release` environment and `contents: write` for publication. See the [publisher workflow guide](../tools/publisher/README.md) for configuration.
 
 Action inputs and outputs:
 
@@ -72,7 +44,7 @@ Signed releases publish `publisher.pub` alongside `nactopus.json.sig`. Given `pu
 openssl pkey -pubin -outform DER -in publisher.pub | sha256sum
 ```
 
-Check both command exit statuses; the result must be 64 lowercase hex digits. Compare it with the fingerprint shown in the source preview before approving the source. A provider's own web page or the same fetched catalog is not an independent channel. Unsigned releases publish no `publisher.pub` or fingerprint and remain clearly labeled browse-only; they can still be browsed but are not verified until a publisher key is deliberately provided/pinned for a signed feed.
+Check both command exit statuses; the result must be 64 lowercase hex digits. Compare it with the fingerprint returned by the source check/CLI before approving the source when independent verification is required. A provider's own web page or the same fetched catalog is not an independent channel. Unsigned releases publish no `publisher.pub` or fingerprint. They remain clearly labeled browse-only until the user explicitly trusts the unsigned source through **Add Source Anyway** or a publisher key is deliberately provided/pinned for a signed feed; explicit unsigned trust still does not make the feed verified.
 
 ## 2. Legacy: scaffold a raw `index.json` repository
 
@@ -109,24 +81,24 @@ To sign a legacy feed, publish `index.json.sig` next to it:
 openssl dgst -sha256 -sign repo-private.pem -out index.json.sig index.json
 ```
 
-Users can provision the corresponding PEM public key at `/opt/nactopus/etc/keys/<source_id>.pub` (or obtain it through the preview flow where supported). Without a pinned key a legacy feed remains clearly labeled browse-only; with a key, Nactopus requires a valid detached SHA-256 signature at `<index_url>.sig` before replacing its cache. Key changes require deliberate re-enrollment; existing source bindings never transfer to a different origin.
+Users can provision the corresponding PEM public key at `/opt/nactopus/etc/keys/<source_id>.pub` (or obtain it through **Check Source** where supported). Without a pinned key or explicit unsigned approval, a legacy feed remains clearly labeled browse-only; with a key, Nactopus requires a valid detached SHA-256 signature at `<index_url>.sig` before replacing its cache. Explicit unsigned trust is separate from signature verification. Key changes require deliberate re-enrollment; existing source bindings never transfer to a different origin.
 
 See [SOURCES.md](SOURCES.md) for the full source/trust workflow and error troubleshooting.
 
 ## 3. How users add your source
 
-- **On the car touchscreen**: **Applications › Nactopus › Sources › + Add Source**, paste `owner/repo` or a bare `https://github.com/OWNER/REPO` URL (or an explicit HTTPS catalog URL). Review the preview: canonical location, publisher, package count, fingerprint and signature status. For signed releases compare the fingerprint independently, then approve to pin it under `etc/keys/SOURCE_ID.pub`.
+- **On the car touchscreen**: open **Applications › Nactopus › Sources › Add Source**, paste `owner/repo` or a bare `https://github.com/OWNER/REPO` URL (or an explicit HTTPS catalog URL), and choose **Check Source**. A verified signed source shows **Verified publisher** and an **Add Source** action. An unsigned source shows **Not verified**, a plain-language warning and the single **Add Source Anyway** action; that explicit trust is not signature verification. **Back** leaves the source unadded. The secondary **Advanced** page is only for a publisher-supplied verification code. Alternatively, **Sources › Discover › Add** prefills the URL and starts the same check automatically. Signed confirmation uses the preview token/fingerprint and pins the key under `etc/keys/SOURCE_ID.pub` where required.
 - **From a PC over SSH**:
   ```sh
   python3 tools/deploy.py source add https://github.com/<user>/<repo>
   ```
-  The on-device CLI exposes the preview and confirmation flow: `source-preview URL`, `source-add URL [name]`, and `source-confirm URL TOKEN FINGERPRINT`. Use the IPC `source_add` request with the preview token and fingerprint for the approved add path.
+  The on-device CLI exposes `source-preview URL`, legacy `source-add URL [name]`, and signed `source-confirm URL TOKEN FINGERPRINT`. The IPC `source_add` request uses the preview token and fingerprint for signed approval, or `trust_unsigned: true` with a valid preview token for the explicit unsigned UI flow. Legacy `source-add` does not silently approve a new unsigned third-party source.
 
-Unsigned publisher catalogs remain clearly labeled browse-only; signed feeds require deliberate fingerprint approval and pinning of a key before becoming verified.
+Untrusted unsigned publisher catalogs remain clearly labeled browse-only. Signed feeds require deliberate **Check Source** confirmation and key pinning before becoming verified; explicitly trusted unsigned feeds remain distinct from verified feeds. Directory listings are discovery metadata, not trust approval.
 
 ## 4. Self-update releases (`nactopus-release.json`)
 
-Nactopus itself checks `NACTOPUS_SELF_UPDATE_URL` (default `https://github.com/rootedetc/Nactopus/releases/latest/download/nactopus-release.json`). This manager release manifest is separate from package publisher catalogs. Generate it with:
+Nactopus itself uses `check-self-update` to check `NACTOPUS_SELF_UPDATE_URL` (default `https://github.com/rootedetc/Nactopus/releases/latest/download/nactopus-release.json`) and `self-update` for a direct manager update. This manager release manifest is separate from package publisher catalogs. **No public release or manager-update URL is published yet**, so the default endpoint can report no update or a download failure; do not announce or treat that as a verified update. Generate a future manifest with:
 
 ```sh
 python3 tools/build_release.py dist/release \
@@ -136,13 +108,13 @@ python3 tools/build_release.py dist/release \
   [--include-deps] [--sign-key <pem>]
 ```
 
-The safe default is `--requires-reinstall`. Use it for 0.2.1 and any release containing generated-page or overlay changes. `--allow-self-update` is an explicit opt-in only after certifying that the archive needs no page/overlay migration. When reinstall is required, publish the generated `requires_reinstall: true` and `reinstall_instructions` metadata unchanged. New clients refuse before archive download; the archive's root `REINSTALL_REQUIRED.txt` also makes legacy 0.2.0 clients reject it during archive validation, before any file swap. The guard is not an installable payload.
+`tools/build_release.py` defaults to `requires_reinstall: true`; `--requires-reinstall` selects that policy explicitly. Use it for 0.1.0 and any release containing generated-page or overlay changes. This path fails closed: a reinstall-required check returns `available: false` with instructions, direct `self-update` refuses before archive download, and `update_all` / **Update All** does not queue that manager release. Publish the generated `requires_reinstall: true` and `reinstall_instructions` metadata unchanged. The archive's root `REINSTALL_REQUIRED.txt` also makes legacy clients reject it during archive validation before any file swap. The guard is not an installable payload.
 
-When `--sign-key` is supplied, upload the generated signature alongside the manifest; clients enforce it when `etc/self-update.pub` or `etc/publisher.pub` is installed. Archives explicitly allowed for in-place update contain only `VERSION`, `ui/**`, `daemon/nactopusd.sh`, `daemon/nactopus-pkg.sh`, `daemon/sources.sh`, `daemon/resolve.jq`, and optional `etc/ca-bundle.crt`, `bin/curl`, `bin/jq`—never `system/*`, `pages/*`, `etc/sources.json`, `etc/keys/*`, `etc/nactopus.conf`, `packages/*`, `config/*`, `state/*`, or the reinstall guard.
+`--allow-self-update` is an explicit opt-in only for a certified in-place update after verifying that the archive needs no page/overlay migration. When `--sign-key` is supplied, upload the generated signature alongside the manifest; clients fail closed without a readable provisioned pin (`etc/self-update.pub`, `etc/keys/nactopus.pub` or `etc/publisher.pub`) and a valid detached signature, refusing before archive download or any mutation. Archives explicitly allowed for in-place update contain only `VERSION`, `ui/**`, `daemon/nactopusd.sh`, `daemon/nactopus-pkg.sh`, `daemon/sources.sh`, `daemon/resolve.jq`, and optional `etc/ca-bundle.crt`, `bin/curl`, `bin/jq`—never `system/*`, `pages/*`, `etc/sources.json`, `etc/keys/*`, `etc/nactopus.conf`, `packages/*`, `config/*`, `state/*`, or the reinstall guard.
 
 ## 5. Source binding & anti-hijack guarantees
 
 - Installed packages remain bound to the `source_id` they were installed from.
 - Updates for an installed package are checked **only** against its originating `source_id`, so a third-party repository cannot hijack updates for an official package (or another repository's package) by reusing the same package ID.
-- The official source (`rootedetc/nactopus-official-repo`) defined in `etc/sources.json` keeps its existing raw catalog URL and is marked **VERIFIED OFFICIAL** and cannot be removed from the UI or daemon. Third-party sources are marked **3RD-PARTY**; unsigned or unpinned legacy feeds remain browse-only.
+- The built-in `nactopus` source (`rootedetc/Nactopus`) is the non-removable manager/self-update source. The built-in `official` demo source (`rootedetc/nactopus-demo-source`) keeps its existing raw catalog URL, is explicitly trusted as unsigned, and can be disabled or removed. Third-party sources are marked **3RD-PARTY**; untrusted unsigned or unpinned legacy feeds remain browse-only, while explicit unsigned approval is not cryptographic verification.
 - Signing authenticates a publisher but provides no sandbox. Hooks run with system privileges.

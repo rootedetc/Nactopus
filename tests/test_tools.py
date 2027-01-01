@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Unit tests for Nactopus tools (icons, make_pages, pack_pkg, fetch_deps)."""
+import copy
 import hashlib
 import os
 import shutil
@@ -25,6 +26,7 @@ import init_pkg
 import init_repo
 import make_pages
 import pack_pkg
+import validate_directory
 
 
 def make_synthetic_elf32_arm(with_interp=False, arch=10, executable=True):
@@ -185,7 +187,8 @@ class TestMakePages(unittest.TestCase):
         )):
             made, _, _ = make_pages.make({"INTERNET_0006SkinLogic.qml": stock.encode("utf-8")})
             default_out = made["INTERNET_0006SkinLogic.qml"].decode("utf-8")
-            self.assertIn("id: nactopusTabLoader", default_out)
+            self.assertIn("id: nactopusTab", default_out)
+            self.assertIn('contentUrl: "file:///opt/nactopus/ui/NactopusApp.qml"', default_out)
         for argv in (["bundle", "s", "o"], ["setup"], ["install", "s"]):
             self.assertEqual(deploy.build_parser().parse_args(argv).tile, "tab")
 
@@ -218,11 +221,26 @@ class TestMakePages(unittest.TestCase):
             self.assertIn("id: nactopusPromptLoader", out)
             self.assertIn('source: "file:///opt/nactopus/ui/UpdateNotifier.qml"', out)
             self.assertIn("asynchronous: true", out)
-            self.assertIn("active: !nactopusLoader.active", out)
-            self.assertIn("onOpenStoreRequested: nactopusLoader.active = true", out)
+            self.assertIn("property bool nactopusScreenShown: parent.visible", out)
+            self.assertIn("onLoaded: if (item) item.shown = nactopusScreenShown && active", out)
+            self.assertIn("onActiveChanged: if (item) item.shown = nactopusScreenShown && active", out)
+            self.assertIn("onNactopusScreenShownChanged: if (item) item.shown = nactopusScreenShown && active", out)
+            self.assertNotIn("onLoaded: if (item) item.shown = true", out)
+            if tile == "tab":
+                self.assertIn("active: !nactopusLoader.active && tabs.currentIndex !== 2\n", out)
+                self.assertIn("onOpenStoreRequested: tabs.switchToTab(2)\n", out)
+                self.assertNotIn("tabs.currentIndex = 2", out)
+                self.assertNotIn("tabView.currentIndex", out)
+                self.assertNotIn("nactopusLoader.active = true", out)
+                self.assertIn("if (nactopusTab.content) nactopusTab.content.shown = true", out)
+                self.assertIn("if (nactopusTab.content) nactopusTab.content.shown = false", out)
+            else:
+                self.assertIn("active: !nactopusLoader.active\n", out)
+                self.assertIn("onOpenStoreRequested: nactopusLoader.active = true\n", out)
+                self.assertNotIn("nactopusTab.content", out)
             self.assertIn("if (nactopusLoader.item) nactopusLoader.item.shown = true", out)
             self.assertIn("if (nactopusLoader.item) nactopusLoader.item.shown = false", out)
-            self.assertIn("if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = true", out)
+            self.assertIn("nactopusPromptLoader.item.shown = nactopusPromptLoader.nactopusScreenShown && nactopusPromptLoader.active", out)
             self.assertIn("if (nactopusPromptLoader.item) nactopusPromptLoader.item.shown = false", out)
             # Prompt loader must NOT touch /tmp/nactopus/broken
             start = out.index("id: nactopusPromptLoader")
@@ -239,24 +257,57 @@ class TestMakePages(unittest.TestCase):
             self.assertEqual(tokens.count("{"), tokens.count("}"))
             self.assertEqual(tokens.count("["), tokens.count("]"))
 
+    def test_prompt_loader_hidden_reactivation_uses_visibility_latch(self):
+        # Regression for: hide Applications -> close the app -> asynchronously reload
+        # the prompt while still hidden. The load must inherit the latched false state.
+        cases = (
+            (make_stock_page(), "connectivity"),
+            (make_stock_page(), "vehicle"),
+            (make_tabview_stock_page(), "tab"),
+        )
+        for stock, tile in cases:
+            with self.subTest(tile=tile):
+                out = make_pages.applications(stock, tile)
+                prompt_start = out.index("id: nactopusPromptLoader")
+                prompt_end = out.index("Connections {", prompt_start)
+                prompt = out[prompt_start:prompt_end]
+                self.assertIn("property bool nactopusScreenShown: parent.visible", prompt)
+                self.assertIn("onLoaded: if (item) item.shown = nactopusScreenShown && active", prompt)
+                self.assertNotIn("onLoaded: if (item) item.shown = true", prompt)
+                hiding = out[out.index("onSgnHiding:", prompt_end):]
+                self.assertIn("nactopusPromptLoader.nactopusScreenShown = false", hiding)
+                self.assertIn("nactopusPromptLoader.item.shown = false", hiding)
+                showing = out[out.index("onSgnShowing:", prompt_end):out.index("onSgnHiding:", prompt_end)]
+                self.assertIn("nactopusPromptLoader.nactopusScreenShown = true", showing)
+                self.assertIn("nactopusPromptLoader.nactopusScreenShown && nactopusPromptLoader.active", showing)
+
     def test_tab_placement_and_balanced_brackets(self):
         import difflib
         for trailing_comma in (False, True):
             stock = make_tabview_stock_page(trailing_comma=trailing_comma)
             out = make_pages.applications(stock, "tab")
+            self.assertIn("id: nactopusTab", out)
             self.assertIn('name: "Nactopus"', out)
             self.assertIn("showTabButton: true", out)
+            self.assertIn("unloadContentWhenHidden: true", out)
+            self.assertIn("asynchronousLoading: false", out)
+            self.assertIn("enableTransitions: false", out)
+            self.assertIn('contentUrl: "file:///opt/nactopus/ui/NactopusApp.qml"', out)
+            self.assertIn("content.embedded = true", out)
+            self.assertIn("content.shown = nactopusPromptLoader.nactopusScreenShown", out)
+            self.assertNotIn("nactopusTabLoader", out)
             tab = make_pages._add_tab_entry(stock)
-            self.assertIn("id: nactopusTabLoader", tab)
-            self.assertIn('source: "file:///opt/nactopus/ui/NactopusApp.qml"', tab)
-            self.assertIn("onLoaded: if (item) item.embedded = true", tab)
+            self.assertIn("id: nactopusTab", tab)
+            self.assertIn('contentUrl: "file:///opt/nactopus/ui/NactopusApp.qml"', tab)
+            self.assertIn("status === Loader.Ready && content", tab)
+            self.assertIn("content.embedded = true", tab)
+            self.assertIn("content.shown = nactopusPromptLoader.nactopusScreenShown", tab)
             self.assertIn("status === Loader.Error", tab)
-            self.assertIn("active = false", tab)
             self.assertIn('note.open("PUT", "file:///tmp/nactopus/broken")', tab)
             self.assertIn('note.send("NactopusApp.qml")', tab)
-            self.assertIn("nactopusTabLoader.item.shown = true", tab)
-            self.assertIn("nactopusTabLoader.item.shown = false", tab)
-            self.assertNotIn("nactopusTabLoader", make_pages.LOADER_SNIPPET)
+            self.assertIn("if (nactopusTab.content) nactopusTab.content.shown = true", out)
+            self.assertIn("if (nactopusTab.content) nactopusTab.content.shown = false", out)
+            self.assertNotIn("nactopusTabLoader", make_pages.make_loader_snippet("tab", ("tabs", 2)))
             self.assertIn("id: nactopusLoader", out)
             diff = [
                 x for x in difflib.unified_diff(stock.splitlines(), out.splitlines(), lineterm="", n=0)
@@ -272,6 +323,38 @@ class TestMakePages(unittest.TestCase):
                 self.assertNotIn(", Tab {", out)
             else:
                 self.assertIn(", Tab {", out)
+
+    def test_tab_target_uses_stock_id_and_appended_index(self):
+        # Also cover an id declared after the tabs array.
+        stock = make_tabview_stock_page().replace("            id: tabs\n", "")
+        needle = (
+            "                }\n"
+            "            ]\n"
+            "        }\n"
+        )
+        replacement = (
+            "                },\n"
+            "                Tab {\n"
+            "                    name: \"Extra\"\n"
+            "                    contentComponent: Item {\n"
+            "                    }\n"
+            "                }\n"
+            "            ]\n"
+            "            id: stockTabs\n"
+            "        }\n"
+        )
+        self.assertIn(needle, stock)
+        stock = stock.replace(needle, replacement, 1)
+        out = make_pages.applications(stock, "tab")
+        self.assertIn("active: !nactopusLoader.active && stockTabs.currentIndex !== 3\n", out)
+        self.assertIn("onOpenStoreRequested: stockTabs.switchToTab(3)\n", out)
+        self.assertNotIn("stockTabs.currentIndex = 3", out)
+        self.assertNotIn("tabView.currentIndex", out)
+
+    def test_tab_placement_requires_stock_tabview_id(self):
+        stock = make_tabview_stock_page().replace("            id: tabs\n", "")
+        with self.assertRaisesRegex(SystemExit, "requires an id"):
+            make_pages.applications(stock, "tab")
 
     def test_tab_placement_fails_cleanly_without_tabview(self):
         stock = make_stock_page()
@@ -467,6 +550,170 @@ class TestPackPkg(unittest.TestCase):
                         pack_pkg.pack_package(pkg, out)
 
 
+class TestValidateDirectory(unittest.TestCase):
+    def make_entry(self, **overrides):
+        entry = {
+            "id": "community",
+            "name": "Community Source",
+            "author": "publisher",
+            "description": "A curated community source.",
+            "url": "https://example.invalid/sources/index.json",
+            "homepage": "https://example.invalid/sources",
+            "tags": ["apps", "demo"],
+        }
+        entry.update(overrides)
+        return entry
+
+    def make_doc(self, entries=None, **top):
+        doc = {"schema_version": 1, "sources": entries or [self.make_entry()]}
+        doc.update(top)
+        return doc
+
+    def write_doc(self, tmp, doc):
+        path = Path(tmp) / "sources-directory.json"
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        return path
+
+    def test_repository_directory_valid(self):
+        data = validate_directory.load_directory(ROOT / "sources-directory.json")
+        self.assertEqual(data["schema_version"], 1)
+        self.assertEqual(len(data["sources"]), 1)
+        official = data["sources"][0]
+        self.assertEqual(official["id"], "official")
+        self.assertEqual(official["name"], "Nactopus Demo Source")
+        self.assertEqual(official["author"], "rootedetc")
+        self.assertEqual(
+            official["url"],
+            "https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json",
+        )
+        self.assertEqual(official["tags"], ["official", "apps", "demo"])
+
+    def test_valid_variants_and_cli(self):
+        first = self.make_entry()
+        second = self.make_entry(
+            id="a" * 48,
+            name="n" * 80,
+            author="a" * 60,
+            description="d" * 240,
+            url="https://example.invalid/other.json",
+            tags=["t" * 32],
+        )
+        del second["homepage"]
+        third = self.make_entry(
+            id="no-optional",
+            url="https://example.invalid/third.json",
+        )
+        del third["homepage"]
+        del third["tags"]
+        doc = self.make_doc([first, second, third])
+        self.assertEqual(validate_directory.validate_directory(doc), doc)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_doc(tmp, doc)
+            self.assertEqual(validate_directory.load_directory(path), doc)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "tools/validate_directory.py"), "--file", str(path)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("3 sources", proc.stdout)
+
+    def test_invalid_cases(self):
+        base = self.make_doc()
+
+        def invalid_docs():
+            yield [], "root"
+            yield self.make_doc(schema_version=2), "schema_version"
+            yield self.make_doc(schema_version="1"), "schema_version"
+            yield self.make_doc(schema_version=True), "schema_version"
+            yield self.make_doc(sources={}), "sources"
+            yield self.make_doc(sources="x"), "sources"
+            yield self.make_doc(entries=["not-an-object"]), "object"
+
+            bad_entries = []
+            bad_entries.append(({"id": "a"}, "id"))
+            bad_entries.append(({"id": "UPPER"}, "id"))
+            bad_entries.append(({"id": "_leading"}, "id"))
+            bad_entries.append(({"id": "bad.id"}, "id"))
+            bad_entries.append(({"id": "a" * 49}, "id"))
+            bad_entries.append(({"name": ""}, "name"))
+            bad_entries.append(({"name": "   "}, "name"))
+            bad_entries.append(({"name": "n" * 81}, "name"))
+            bad_entries.append(({"name": 5}, "name"))
+            bad_entries.append(({"author": ""}, "author"))
+            bad_entries.append(({"author": "a" * 61}, "author"))
+            bad_entries.append(({"description": ""}, "description"))
+            bad_entries.append(({"description": "d" * 241}, "description"))
+            bad_entries.append(({"url": "http://example.invalid/index.json"}, "url"))
+            bad_entries.append(({"url": "https://"}, "url"))
+            bad_entries.append(({"url": "https:///path"}, "url"))
+            bad_entries.append(({"url": "https://user:pass@example.invalid/x"}, "url"))
+            bad_entries.append(({"url": "https://user@example.invalid/x"}, "url"))
+            bad_entries.append(({"url": "https://example.invalid/x?q=1"}, "url"))
+            bad_entries.append(({"url": "https://example.invalid/x#frag"}, "url"))
+            bad_entries.append(({"url": "https://example.invalid/a b"}, "url"))
+            bad_entries.append(({"url": "https://example.invalid/a\nb"}, "url"))
+            bad_entries.append(({"url": 7}, "url"))
+            bad_entries.append(({"homepage": "http://example.invalid"}, "homepage"))
+            bad_entries.append(({"homepage": "https://example.invalid/x?y=1"}, "homepage"))
+            bad_entries.append(({"tags": "apps"}, "tags"))
+            bad_entries.append(({"tags": ["a"] * 6}, "tags"))
+            bad_entries.append(({"tags": [""]}, "tags"))
+            bad_entries.append(({"tags": ["   "]}, "tags"))
+            bad_entries.append(({"tags": ["x" * 33]}, "tags"))
+            bad_entries.append(({"tags": [1]}, "tags"))
+            for overrides, pattern in bad_entries:
+                entry = self.make_entry(**overrides)
+                if "id" in overrides and len(overrides) == 1:
+                    pass
+                yield self.make_doc([entry]), pattern
+
+            missing = self.make_entry()
+            del missing["id"]
+            yield self.make_doc([missing]), "id"
+            missing = self.make_entry()
+            del missing["name"]
+            yield self.make_doc([missing]), "name"
+            missing = self.make_entry()
+            del missing["author"]
+            yield self.make_doc([missing]), "author"
+            missing = self.make_entry()
+            del missing["description"]
+            yield self.make_doc([missing]), "description"
+            missing = self.make_entry()
+            del missing["url"]
+            yield self.make_doc([missing]), "url"
+
+            same_id = self.make_entry()
+            dup_id = self.make_entry(url="https://example.invalid/dup.json")
+            yield self.make_doc([same_id, dup_id]), "duplicate source id"
+            dup_url = self.make_entry(id="other")
+            yield self.make_doc([self.make_entry(), dup_url]), "duplicate source url"
+
+        for doc, pattern in invalid_docs():
+            with self.subTest(doc=doc):
+                with self.assertRaisesRegex(validate_directory.DirectoryError, pattern):
+                    validate_directory.validate_directory(doc)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write_doc(tmp, self.make_doc(schema_version=2))
+            with self.assertRaises(validate_directory.DirectoryError):
+                validate_directory.load_directory(path)
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "tools/validate_directory.py"), "--file", str(path)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("schema_version", proc.stderr)
+
+            bad_json = Path(tmp) / "bad.json"
+            bad_json.write_text("{not json", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "tools/validate_directory.py"), "--file", str(bad_json)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+
+
 class TestFetchDepsElf(unittest.TestCase):
     def test_static_elf_accepted(self):
         static_elf = make_synthetic_elf32_arm(with_interp=False)
@@ -511,7 +758,8 @@ class TestBuildRelease(unittest.TestCase):
         (root / "ui" / "__pycache__" / "junk.pyc").write_bytes(b"pyc")
         (root / "ui" / ".DS_Store").write_bytes(b"ds")
         (root / "daemon").mkdir()
-        for name in ("nactopusd.sh", "nactopus-pkg.sh"):
+        (root / "daemon/resolve.jq").write_text(".packages[] | .id\n")
+        for name in ("nactopusd.sh", "nactopus-pkg.sh", "sources.sh"):
             (root / "daemon" / name).write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         # Forbidden directories/files that MUST NOT enter the update archive
         for rel in (
@@ -554,12 +802,14 @@ class TestBuildRelease(unittest.TestCase):
                 "https://updates.example.invalid/nactopus/",
                 changelog="Release 0.3.1 notes",
                 repo_root=repo,
+                requires_reinstall=False,
             )
             m2, a2, _, _ = build_release.build_release(
                 out2,
                 "https://updates.example.invalid/nactopus",
                 changelog="Release 0.3.1 notes",
                 repo_root=repo,
+                requires_reinstall=False,
             )
             self.assertIsNone(s1)
             self.assertEqual(a1.read_bytes(), a2.read_bytes())
@@ -571,6 +821,8 @@ class TestBuildRelease(unittest.TestCase):
             self.assertEqual(m1["url"], "https://updates.example.invalid/nactopus/nactopus-update-0.3.1.tar.gz")
             self.assertEqual(m1["changelog"], "Release 0.3.1 notes")
             self.assertIs(m1["requires_reboot"], False)
+            self.assertIs(m1["requires_reinstall"], False)
+            self.assertNotIn("reinstall_instructions", m1)
             self.assertEqual(json.loads(mp1.read_text(encoding="utf-8")), m1)
 
             with tarfile.open(a1, "r:gz") as tf:
@@ -581,6 +833,8 @@ class TestBuildRelease(unittest.TestCase):
                     "VERSION",
                     "daemon/nactopus-pkg.sh",
                     "daemon/nactopusd.sh",
+                    "daemon/resolve.jq",
+                    "daemon/sources.sh",
                     "ui/NactopusApp.qml",
                     "ui/UpdateNotifier.qml",
                     "ui/components/Card.qml",
@@ -589,7 +843,7 @@ class TestBuildRelease(unittest.TestCase):
                     self.assertEqual(m.mtime, 0)
                     self.assertEqual(m.uid, 0)
                     self.assertEqual(m.gid, 0)
-                    expected_mode = 0o755 if m.name.startswith("daemon/") else 0o644
+                    expected_mode = 0o755 if m.name.endswith(".sh") else 0o644
                     self.assertEqual(m.mode, expected_mode)
                 self.assertEqual(tf.extractfile("VERSION").read(), b"0.3.1\n")
 
@@ -602,6 +856,32 @@ class TestBuildRelease(unittest.TestCase):
             cl_file.write_text("From file notes\n", encoding="utf-8")
             with mock.patch.object(build_release, "ROOT", repo):
                 rc = build_release.main([
+                    str(t / "missing"),
+                    "--url-base", "https://example.invalid/rel",
+                ])
+            self.assertEqual(rc, 1)
+
+            (repo / "CHANGELOG.md").write_text(
+                "# Changelog\n\n"
+                "## [1.2.3] - 2026-12-30\n\n"
+                "### Added\n- Auto changelog item.\n\n"
+                "## [1.2.2] - 2026-12-29\n\n"
+                "- Older item.\n",
+                encoding="utf-8",
+            )
+            with mock.patch.object(build_release, "ROOT", repo):
+                rc = build_release.main([
+                    str(t / "out_auto"),
+                    "--url-base", "https://example.invalid/rel",
+                ])
+            self.assertEqual(rc, 0)
+            auto_manifest = json.loads((t / "out_auto" / "nactopus-release.json").read_text(encoding="utf-8"))
+            self.assertEqual(auto_manifest["version"], "1.2.3")
+            self.assertEqual(auto_manifest["changelog"], "### Added\n- Auto changelog item.")
+            self.assertNotIn("Older item", auto_manifest["changelog"])
+
+            with mock.patch.object(build_release, "ROOT", repo):
+                rc = build_release.main([
                     str(t / "out"),
                     "--url-base", "https://example.invalid/rel",
                     "--changelog-file", str(cl_file),
@@ -610,10 +890,82 @@ class TestBuildRelease(unittest.TestCase):
                 ])
             self.assertEqual(rc, 0)
             manifest = json.loads((t / "out" / "nactopus-release.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["version"], "0.2.0")
+            self.assertEqual(manifest["version"], "1.2.3")
             self.assertEqual(manifest["changelog"], "From file notes")
             self.assertEqual(manifest["firmware"], ["44.07.33.32", "44.07.33.99"])
             self.assertIs(manifest["requires_reboot"], True)
+            self.assertIs(manifest["requires_reinstall"], True)
+            self.assertEqual(
+                manifest["reinstall_instructions"],
+                build_release.DEFAULT_REINSTALL_INSTRUCTIONS,
+            )
+
+    def test_single_source_of_truth_version_and_changelog(self):
+        repo_version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+        self.assertEqual(build_release.validate_version(repo_version), repo_version)
+        self.assertEqual(build_release.extract_latest_changelog_version(ROOT), repo_version)
+        section = build_release.extract_changelog_section(repo_version, ROOT)
+        self.assertIsInstance(section, str)
+        self.assertTrue(section.strip())
+        self.assertEqual(build_release.resolve_version(None, ROOT), repo_version)
+        self.assertFalse(hasattr(build_release, "DEFAULT_VERSION"))
+
+        app_qml = (ROOT / "ui" / "NactopusApp.qml").read_text(encoding="utf-8")
+        self.assertIn('nactopus_version: ""', app_qml)
+        self.assertIn('current_version: ""', app_qml)
+
+        for rel in ("daemon/nactopus-pkg.sh", "daemon/nactopusd.sh"):
+            script = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("${_ver:-0.0.0}", script)
+            self.assertIn("'0.0.0'", script)
+
+    def test_reinstall_guard_is_safe_default_and_opt_in_is_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            repo = t / "repo"
+            self._make_fake_repo(repo, with_version=True, with_deps=False)
+            manifest, archive, _, _ = build_release.build_release(
+                t / "out",
+                "https://example.invalid/rel",
+                repo_root=repo,
+            )
+            self.assertIs(manifest["requires_reinstall"], True)
+            self.assertEqual(
+                manifest["reinstall_instructions"],
+                build_release.DEFAULT_REINSTALL_INSTRUCTIONS,
+            )
+            with tarfile.open(archive, "r:gz") as tf:
+                by_name = {m.name: m for m in tf.getmembers()}
+                self.assertIn(build_release.REINSTALL_GUARD, by_name)
+                self.assertEqual(by_name[build_release.REINSTALL_GUARD].mode, 0o644)
+                self.assertEqual(
+                    tf.extractfile(build_release.REINSTALL_GUARD).read(),
+                    (build_release.DEFAULT_REINSTALL_INSTRUCTIONS + "\n").encode("utf-8"),
+                )
+                self.assertFalse(any(
+                    name.startswith(("system/", "pages/", "packages/", "config/", "state/"))
+                    for name in by_name
+                ))
+
+            parser = build_release.build_parser()
+            argv = [str(t / "unused"), "--url-base", "https://example.invalid/rel"]
+            self.assertIs(parser.parse_args(argv).requires_reinstall, True)
+            self.assertIs(parser.parse_args(argv + ["--allow-self-update"]).requires_reinstall, False)
+            self.assertIs(parser.parse_args(argv + ["--requires-reinstall"]).requires_reinstall, True)
+
+            for bad in ("", "line one\nline two", "x" * 4097):
+                with self.subTest(bad=bad[:20]):
+                    with self.assertRaises(build_release.ReleaseError):
+                        build_release.build_release(
+                            t / "bad", "https://example.invalid/rel",
+                            reinstall_instructions=bad, repo_root=repo,
+                        )
+            with self.assertRaisesRegex(build_release.ReleaseError, "require requires_reinstall"):
+                build_release.build_release(
+                    t / "contradictory", "https://example.invalid/rel",
+                    requires_reinstall=False, reinstall_instructions="Use the installer",
+                    repo_root=repo,
+                )
 
     def test_include_deps_and_bad_elf(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -658,13 +1010,22 @@ class TestBuildRelease(unittest.TestCase):
                 with self.subTest(bad_url=bad_url):
                     with self.assertRaises(build_release.ReleaseError):
                         build_release.build_release(t / "out", bad_url, repo_root=repo)
-            for bad_ver in ("1.0", "v0.2.0", "0.2.0-rc1", ""):
+            for bad_ver in (
+                "1.0", "v0.2.0", "0.2.0-rc1", "",
+                "01.2.3", "1.02.3", "1.2.03",
+                "2147483648.0.0", "9999999999.0.0", "1.2.2147483648",
+                "１.２.３",
+            ):
                 with self.subTest(bad_ver=bad_ver):
                     with self.assertRaises(build_release.ReleaseError):
                         build_release.build_release(
                             t / "out", "https://example.invalid/rel",
                             version=bad_ver, repo_root=repo,
                         )
+            self.assertEqual(
+                build_release.validate_version("2147483647.0.0"),
+                "2147483647.0.0",
+            )
             (repo / "daemon" / "nactopusd.sh").write_text("#!/bin/sh\nif then fi\n", encoding="utf-8")
             with self.assertRaisesRegex(build_release.ReleaseError, "sh -n"):
                 build_release.build_release(
@@ -721,6 +1082,61 @@ class TestIntegration(unittest.TestCase):
         path.write_text("#!/bin/sh\nset -eu\n" + body + "\n")
         path.chmod(0o755)
 
+    def make_ephemeral_key(self):
+        if getattr(self, "_ephemeral_key", None) is not None:
+            return self._ephemeral_key, self._ephemeral_pub
+        key = self.tmp / "ephemeral.pem"
+        pub = self.tmp / "ephemeral.pub"
+        subprocess.run(["openssl", "genrsa", "-out", str(key), "2048"],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        subprocess.run(["openssl", "rsa", "-in", str(key), "-pubout", "-out", str(pub)],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._ephemeral_key, self._ephemeral_pub = key, pub
+        return key, pub
+
+    def pin_official(self):
+        key, pub = self.make_ephemeral_key()
+        keys = self.root / "etc/keys"
+        keys.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(pub, keys / "official.pub")
+        return key, pub
+
+    def sign_catalog(self, src, dst):
+        key, _ = self.make_ephemeral_key()
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key),
+                        "-out", str(dst), str(src)],
+                       check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def write_curl_mock(self, cases):
+        # Mirrors curl's -D/-w handling and returns a real HTTP 404 for missing
+        # assets (with exit 22 only when -f is used, as curl does).
+        body = """set +e
+out=""; url=""; hdr=""; wout=""; fail=0
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift 2 ;;
+        -D) hdr=$2; shift 2 ;;
+        -w) wout=$2; shift 2 ;;
+        --max-filesize|--connect-timeout|--max-time|--proto|--proto-redir|--cacert|--max-redirs) shift 2 ;;
+        https://*) url=$1; shift ;;
+        -*f*) fail=1; shift ;;
+        *) shift ;;
+    esac
+done
+[ -n "$out" ] && [ -n "$url" ] || exit 1
+status=404; src=""
+case "$url" in
+""" + cases + """
+esac
+if [ -n "$src" ] && [ -f "$src" ]; then status=200; fi
+if [ -n "$hdr" ]; then printf 'HTTP/1.1 %s X\r\n\r\n' "$status" > "$hdr"; fi
+if [ -n "$wout" ]; then printf '%s' "$status"; fi
+if [ "$status" = 200 ]; then cp "$src" "$out"; exit 0; fi
+[ "$fail" = 1 ] && exit 22
+exit 0
+"""
+        self.script(self.root / "bin/curl", body)
+
     def test_package_lifecycle(self):
         pkg = self.tmp / "pkg"
         create_valid_pkg(pkg)
@@ -729,15 +1145,14 @@ class TestIntegration(unittest.TestCase):
         subprocess.run([sys.executable, ROOT / "tools/pack_pkg.py", pkg, self.tmp / "pkg.tar.gz",
                         "--update-index", index, "--url", "https://mock.invalid/pkg.tar.gz"],
                        check=True, stdout=subprocess.PIPE)
-        self.script(self.root / "bin/curl", """
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        -o) out=$2; shift ;;
-        https://mock.invalid/*) file=${1##*/} ;;
-    esac
-    shift
-done
-cp "$FIXTURES/$file" "$out" """)
+        self.pin_official()
+        self.sign_catalog(index, self.tmp / "index.json.sig")
+        self.write_curl_mock("""
+    https://mock.invalid/index.json) src="$FIXTURES/index.json" ;;
+    https://mock.invalid/index.json.sig) src="$FIXTURES/index.json.sig" ;;
+    https://mock.invalid/publisher.pub) src="$FIXTURES/ephemeral.pub" ;;
+    https://mock.invalid/pkg.tar.gz) src="$FIXTURES/pkg.tar.gz" ;;
+""")
         self.env["FIXTURES"] = str(self.tmp)
 
         def engine(*args):
@@ -769,7 +1184,7 @@ cp "$FIXTURES/$file" "$out" """)
         repo = self.tmp / "repo"
         for name in ("system", "ui", "daemon", "repo", "etc"):
             shutil.copytree(ROOT / name, repo / name)
-        (repo / "VERSION").write_text("0.2.0\n", encoding="utf-8")
+        shutil.copy2(ROOT / "VERSION", repo / "VERSION")
         archive = self.tmp / "bundle.tar.gz"
         (self.tmp / deploy.STOCK_NAME).write_text(make_stock_page())
         modes = {"bin/curl": 0o755, "bin/jq": 0o755, "etc/ca-bundle.crt": 0o644,
@@ -876,15 +1291,14 @@ cp "$FIXTURES/$file" "$out" """)
             "--update-index", str(index),
             "--url", "https://mock.invalid/my_tweak-1.0.0.tar.gz",
         ]), 0)
-        self.script(self.root / "bin/curl", """
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        -o) out=$2; shift ;;
-        https://mock.invalid/*) file=${1##*/} ;;
-    esac
-    shift
-done
-cp "$FIXTURES/$file" "$out" """)
+        self.pin_official()
+        self.sign_catalog(index, self.tmp / "index.json.sig")
+        self.write_curl_mock("""
+    https://mock.invalid/index.json) src="$FIXTURES/index.json" ;;
+    https://mock.invalid/index.json.sig) src="$FIXTURES/index.json.sig" ;;
+    https://mock.invalid/publisher.pub) src="$FIXTURES/ephemeral.pub" ;;
+    https://mock.invalid/my_tweak-1.0.0.tar.gz) src="$FIXTURES/my_tweak-1.0.0.tar.gz" ;;
+""")
         self.env["FIXTURES"] = str(self.tmp)
 
         def engine(*args):
@@ -931,24 +1345,21 @@ cp "$FIXTURES/$file" "$out" """)
             "--update-index", str(repo_dir / "index.json"),
             "--url", pkg_url,
         ]), 0)
-
-        self.script(self.root / "bin/curl", """
-url=""
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        -o) out=$2; shift ;;
-        https://*) url=$1 ;;
-    esac
-    shift
-done
-case "$url" in
-    https://mock.invalid/index.json) cp "$OFFICIAL_IDX" "$out" ;;
-    https://community.example/repo/index.json) cp "$REPO_DIR/index.json" "$out" ;;
-    https://community.example/repo/packages/*) cp "$REPO_DIR/packages/${url##*/}" "$out" ;;
-    *) exit 22 ;;
-esac """)
+        self.pin_official()
+        self.sign_catalog(official_idx, self.tmp / "official-index.json.sig")
+        self.sign_catalog(repo_dir / "index.json", repo_dir / "index.json.sig")
+        self.write_curl_mock("""
+    https://mock.invalid/index.json) src="$FIXTURES/official-index.json" ;;
+    https://mock.invalid/index.json.sig) src="$FIXTURES/official-index.json.sig" ;;
+    https://mock.invalid/publisher.pub) src="$FIXTURES/ephemeral.pub" ;;
+    https://community.example/repo/index.json) src="$REPO_DIR/index.json" ;;
+    https://community.example/repo/index.json.sig) src="$REPO_DIR/index.json.sig" ;;
+    https://community.example/repo/publisher.pub) src="$FIXTURES/ephemeral.pub" ;;
+    https://community.example/repo/packages/*) src="$REPO_DIR/packages/${url##*/}" ;;
+""")
         self.env["OFFICIAL_IDX"] = str(official_idx)
         self.env["REPO_DIR"] = str(repo_dir)
+        self.env["FIXTURES"] = str(self.tmp)
 
         def engine(*args):
             return subprocess.check_output(["sh", ROOT / "daemon/nactopus-pkg.sh", *args],
@@ -1076,18 +1487,158 @@ esac """)
             self.assertNotEqual(deploy.main(["diag", "--lines", "0"]), 0)
             run.assert_not_called()
 
+    def test_reinstall_required_self_update_preserves_entire_installation(self):
+        rel_out = self.tmp / "reinstall-release"
+        key, pub = self.make_ephemeral_key()
+        manifest, archive, manifest_path, sig_path = build_release.build_release(
+            rel_out,
+            "https://mock.invalid/releases/v0.2.1",
+            version="0.2.1",
+            changelog="Generated page and overlay fixes require a full reinstall",
+            repo_root=ROOT,
+            sign_key=key,
+        )
+        self.assertIs(manifest["requires_reinstall"], True)
+        self.assertTrue(archive.is_file())
+        self.assertTrue(sig_path.is_file())
+
+        shutil.copytree(ROOT / "daemon", self.root / "daemon")
+        (self.root / "ui").mkdir(parents=True)
+        (self.root / "ui" / "NactopusApp.qml").write_text("old UI sentinel\n", encoding="utf-8")
+        (self.root / "etc").mkdir()
+        shutil.copy2(ROOT / "etc" / "nactopus.conf", self.root / "etc" / "nactopus.conf")
+        shutil.copy2(ROOT / "etc" / "sources.json", self.root / "etc" / "sources.json")
+        # Manager self-update fails closed without a provisioned pin, so the
+        # reinstall-refusal path is exercised behind a real signed manifest.
+        shutil.copy2(pub, self.root / "etc" / "self-update.pub")
+        (self.root / "packages" / "demo").mkdir(parents=True)
+        (self.root / "packages" / "demo" / "manifest.json").write_text(
+            "package sentinel\n", encoding="utf-8"
+        )
+        (self.root / "config").mkdir()
+        (self.root / "config" / "demo.json").write_text("configuration sentinel\n", encoding="utf-8")
+        (self.root / "state").mkdir()
+        (self.root / "state" / "sentinel").write_text("state sentinel\n", encoding="utf-8")
+        (self.root / "system").mkdir()
+        (self.root / "system" / "overlay.sh").write_text("overlay sentinel\n", encoding="utf-8")
+        (self.root / "pages").mkdir()
+        (self.root / "pages" / "pages.txt").write_text("pages sentinel\n", encoding="utf-8")
+        (self.root / "VERSION").write_text("0.2.0\n", encoding="utf-8")
+        self.root.chmod(0o755)
+        (self.root / "packages").chmod(0o755)
+        (self.root / "config").chmod(0o700)
+        (self.root / "state").chmod(0o700)
+        stock = self.tmp / "stock" / "INTERNET_0006SkinLogic.qml"
+        stock.parent.mkdir()
+        stock.write_text("stock sentinel\n", encoding="utf-8")
+
+        curl_log = self.tmp / "reinstall-curl.log"
+        self.script(self.root / "bin" / "curl", """
+url=""
+out=""
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift 2 ;;
+        https://*) url=$1; shift ;;
+        *) shift ;;
+    esac
+done
+[ -n "$out" ] && [ -n "$url" ] || exit 2
+if [ -n "${CURL_LOG:-}" ]; then printf '%s\\n' "$url" >> "$CURL_LOG"; fi
+case "$url" in
+    https://mock.invalid/releases/v0.2.1/nactopus-release.json)
+        cp "$REL_OUT/nactopus-release.json" "$out" ;;
+    https://mock.invalid/releases/v0.2.1/nactopus-release.json.sig)
+        cp "$REL_OUT/nactopus-release.json.sig" "$out" ;;
+    https://mock.invalid/releases/v0.2.1/nactopus-update-0.2.1.tar.gz)
+        cp "$REL_OUT/nactopus-update-0.2.1.tar.gz" "$out" ;;
+    *) exit 22 ;;
+esac """)
+
+        env = dict(self.env)
+        env["REL_OUT"] = str(rel_out)
+        env["CURL_LOG"] = str(curl_log)
+        env["NACTOPUS_SELF_UPDATE_URL"] = "https://mock.invalid/releases/v0.2.1/nactopus-release.json"
+        env.pop("NACTOPUS_VERSION", None)
+
+        def engine(*args):
+            return subprocess.run(
+                ["sh", self.root / "daemon" / "nactopus-pkg.sh", *args],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+            )
+
+        def persistent_tree():
+            snapshot = {}
+            for path in (self.root, *sorted(self.root.rglob("*"))):
+                rel = "." if path == self.root else path.relative_to(self.root).as_posix()
+                mode = path.lstat().st_mode & 0o7777
+                if path.is_symlink():
+                    snapshot[rel] = ("symlink", mode, os.readlink(path))
+                elif path.is_dir():
+                    snapshot[rel] = ("directory", mode)
+                elif path.is_file():
+                    snapshot[rel] = ("file", mode, path.read_bytes())
+                else:
+                    snapshot[rel] = ("other", mode)
+            snapshot["<stock>"] = ("file", stock.lstat().st_mode & 0o7777, stock.read_bytes())
+            return snapshot
+
+        before = persistent_tree()
+        checked = engine("check-self-update")
+        self.assertEqual(checked.returncode, 0, checked.stderr.decode("utf-8", "replace"))
+        checked_json = json.loads(checked.stdout)
+        self.assertIs(checked_json["available"], False)
+        self.assertIs(checked_json["requires_reinstall"], True)
+        self.assertEqual(checked_json["current_version"], "0.2.0")
+        self.assertEqual(checked_json["version"], "0.2.1")
+        self.assertIn("Reinstall required", checked_json["error"])
+        self.assertEqual(persistent_tree(), before)
+
+        curl_log.write_text("", encoding="utf-8")
+        refused = engine("self-update")
+        self.assertNotEqual(refused.returncode, 0)
+        error = refused.stderr.decode("utf-8", "replace")
+        self.assertIn("Reinstall required for Nactopus 0.2.1", error)
+        self.assertIn("no installation files were changed", error)
+        requests = curl_log.read_text(encoding="utf-8")
+        self.assertIn("nactopus-release.json", requests)
+        self.assertNotIn("nactopus-update-0.2.1.tar.gz", requests)
+        self.assertEqual(persistent_tree(), before)
+
+        # Model a legacy 0.2.0 client, which ignores the new manifest fields but
+        # rejects the guard with its existing archive allowlist before any swap.
+        legacy_manifest = dict(manifest)
+        legacy_manifest.pop("requires_reinstall")
+        legacy_manifest.pop("reinstall_instructions")
+        manifest_path.write_text(json.dumps(legacy_manifest, indent=2) + "\n", encoding="utf-8")
+        self.sign_catalog(manifest_path, sig_path)
+        curl_log.write_text("", encoding="utf-8")
+        legacy_refused = engine("self-update")
+        self.assertNotEqual(legacy_refused.returncode, 0)
+        legacy_error = legacy_refused.stderr.decode("utf-8", "replace")
+        self.assertIn("Disallowed self-update archive entry: REINSTALL_REQUIRED.txt", legacy_error)
+        self.assertIn(
+            "nactopus-update-0.2.1.tar.gz",
+            curl_log.read_text(encoding="utf-8"),
+        )
+        self.assertEqual(persistent_tree(), before)
+
     def test_build_release_and_self_update_roundtrip(self):
         rel_out = self.tmp / "release"
-        manifest, archive, manifest_path, _ = build_release.build_release(
+        key, pub = self.make_ephemeral_key()
+        manifest, archive, manifest_path, sig_path = build_release.build_release(
             rel_out,
             "https://mock.invalid/releases/v0.3.0",
             version="0.3.0",
             changelog="End-to-end self-update integration test",
             repo_root=ROOT,
+            requires_reinstall=False,
+            sign_key=key,
         )
         self.assertEqual(manifest["version"], "0.3.0")
         self.assertTrue(archive.is_file())
         self.assertTrue(manifest_path.is_file())
+        self.assertTrue(sig_path.is_file())
 
         # Populate an installed v0.2.0 NAC tree with sentinels that must remain untouched
         shutil.copytree(ROOT / "ui", self.root / "ui")
@@ -1095,6 +1646,9 @@ esac """)
         (self.root / "etc").mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "etc" / "nactopus.conf", self.root / "etc" / "nactopus.conf")
         shutil.copy2(ROOT / "etc" / "sources.json", self.root / "etc" / "sources.json")
+        # Signed explicit allow-self-update release: provision the manager pin
+        # so check-self-update/self-update can verify the detached signature.
+        shutil.copy2(pub, self.root / "etc" / "self-update.pub")
         (self.root / "VERSION").write_text("0.2.0\n", encoding="utf-8")
         (self.root / "system").mkdir(parents=True, exist_ok=True)
         (self.root / "system" / "nactopus-rescue.sh").write_text("#!/bin/sh\n# rescue sentinel\n", encoding="utf-8")
@@ -1113,6 +1667,8 @@ done
 case "$url" in
     https://mock.invalid/releases/v0.3.0/nactopus-release.json)
         cp "$REL_OUT/nactopus-release.json" "$out" ;;
+    https://mock.invalid/releases/v0.3.0/nactopus-release.json.sig)
+        cp "$REL_OUT/nactopus-release.json.sig" "$out" ;;
     https://mock.invalid/releases/v0.3.0/nactopus-update-0.3.0.tar.gz)
         cp "$REL_OUT/nactopus-update-0.3.0.tar.gz" "$out" ;;
     *) exit 22 ;;

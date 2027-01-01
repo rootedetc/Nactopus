@@ -10,6 +10,7 @@ Item {
     readonly property bool needed: list && list.contentHeight > list.height + 1
     readonly property real way: Math.max(1, list ? list.contentHeight - list.height : 1)
     function go(step) {
+        if (!list || line <= 0) return
         var y = Math.round(list.contentY / line + step) * line
         list.contentY = Math.max(0, Math.min(way, y))
     }
