@@ -6,7 +6,7 @@
 
 A homebrew app store and package manager for PSA NAC head units.
 
-> **Version 0.1.0.** The documented target is PSA NAC Wave 4 firmware `44.07.33.32`. No public release or manager-update URL is published yet. Emulator results are not physical NAC results; vehicle installation and hardware compatibility remain unverified. See [release evidence](docs/RELEASE_EVIDENCE.md).
+> **Version 0.1.0.** Aiming to support all PSA NAC head units (all waves). Current emulator testing uses Wave 4 firmware `44.07.33.32`. Emulator results are not physical NAC results; vehicle installation and hardware compatibility remain unverified. See [release evidence](docs/RELEASE_EVIDENCE.md).
 
 ## Overview
 

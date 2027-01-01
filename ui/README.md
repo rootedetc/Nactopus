@@ -1,6 +1,6 @@
 # Nactopus UI (`ui/`)
 
-Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC Wave 3/4 HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store. The bundled screenshots under `docs/screenshots/` are current 0.1.0 emulator/fixture captures with provenance documented in `docs/RELEASE_EVIDENCE.md`; they prove layout only, not target behavior.
+Native QtQuick 2.0 / `UiKit 1.0` interface for **Nactopus**, designed to match the PSA NAC HMI chrome (dark ambiance, `Style.ambiance.*` tokens, `ScreenInfo.dpiPx`, and `u = body.height / 631` scaling) while taking layout cues from PS5 Payload Manager & Homebrew Store. The bundled screenshots under `docs/screenshots/` are current 0.1.0 emulator/fixture captures with provenance documented in `docs/RELEASE_EVIDENCE.md`; they prove layout only, not target behavior.
 
 ## Structure
 

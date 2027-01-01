@@ -1,4 +1,4 @@
-// Nactopus — Native Homebrew Store & Tweak Manager for PSA NAC Wave 3/4.
+// Nactopus — Native Homebrew Store & Tweak Manager for PSA NAC head units.
 // Loaded from Applications > Connectivity; binds to /tmp/nactopus/state.json & /tmp/nactopus/req.
 import QtQuick 2.0
 import QtQuick 2.0 as Quick
