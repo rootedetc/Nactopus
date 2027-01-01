@@ -956,31 +956,40 @@ impl InstallerApp {
                 .border_color(p.border_subtle)
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(p.text_secondary)
-                        .child("NAC"),
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).text_color(p.text_secondary).child("NAC"))
+                        .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary).child(t.address)),
                 )
+                .child(div().text_size(px(12.)).text_color(p.text_tertiary).child("·"))
                 .child(
                     div()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(t.address),
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).text_color(p.text_secondary).child("Firmware"))
+                        .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary).child(t.firmware)),
                 )
-                .child(pill(
-                    &p,
-                    format!("Firmware {}", t.firmware),
-                    p.text_secondary,
-                    p.bg_neutral_subtle,
-                ))
-                .child(pill(
-                    &p,
-                    format!("Nactopus {}", t.version),
-                    p.text_secondary,
-                    p.bg_neutral_subtle,
-                ))
+                .child(div().text_size(px(12.)).text_color(p.text_tertiary).child("·"))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().text_size(px(12.)).text_color(p.text_secondary).child("Nactopus"))
+                        .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary).child(t.version)),
+                )
                 .when_some(t.mode, |d, m| {
-                    d.child(pill(&p, m.label(), p.text_accent, p.bg_accent_subtle))
+                    d.child(div().text_size(px(12.)).text_color(p.text_tertiary).child("·"))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(div().text_size(px(12.)).text_color(p.text_secondary).child("Mode"))
+                                .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(p.text_primary).child(m.label())),
+                        )
                 })
         });
 
@@ -2442,6 +2451,16 @@ pub fn run_gui() {
                             "connect" => {
                                 app.welcome = false;
                                 app.controller.step = Step::Connect;
+                                app.controller.connect.endpoint = Some(crate::endpoint::Endpoint {
+                                    host: "192.168.1.42".into(),
+                                    port: 22,
+                                });
+                                app.controller.connect.phase = ConnectPhase::FirstUseTrust;
+                                app.controller.connect.host_key = Some(crate::model::HostKey {
+                                    algorithm: "ssh-ed25519".into(),
+                                    fingerprint: "SHA256:example-preview-fingerprint-not-a-real-key".into(),
+                                    public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExamplePreviewKey".into(),
+                                });
                                 app.controller.target = Some(crate::controller::TargetStrip {
                                     address: "192.168.1.42:22".into(),
                                     fingerprint: "SHA256:example-preview-fingerprint".into(),
