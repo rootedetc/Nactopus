@@ -474,6 +474,25 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Warn if release policy has unprovisioned resource thresholds
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          policy_path = pathlib.Path("desktop/release/release-policy.json")
+          if not policy_path.is_file():
+              print(f"::warning::Release policy file missing: {policy_path}")
+              raise SystemExit(0)
+          policy = json.loads(policy_path.read_text(encoding="utf-8"))
+          thresholds = policy.get("thresholds_kb")
+          if not isinstance(thresholds, dict):
+              print("::warning::desktop/release/release-policy.json is missing thresholds_kb; device preflight resource checks will report unknown until measured thresholds are provisioned.")
+              raise SystemExit(0)
+          missing = [k for k, v in thresholds.items() if v is None]
+          if missing:
+              keys = ", ".join(missing)
+              print(f"::warning::desktop/release/release-policy.json has null resource thresholds ({keys}); device preflight resource checks will remain unknown until measured on target hardware.")
+          PY
       - name: Download macOS installer artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

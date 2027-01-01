@@ -1,0 +1,75 @@
+name: Runtime Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: host-only fixture tests never receive secrets or write tokens.
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publisher-sha-guard:
+    name: Guard against placeholder publisher SHAs
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Assert no placeholder SHA in publisher templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          PLACEHOLDER="0123456789abcdef0123456789abcdef01234567"
+          if grep -rn -- "$PLACEHOLDER" tools/publisher/publish.yml tools/init_repo.py; then
+            echo "::error::Placeholder action SHA ${PLACEHOLDER} found in publisher template(s) above. Pin a real commit SHA before release."
+            exit 1
+          fi
+          echo "No placeholder action SHA found in tools/publisher/publish.yml or tools/init_repo.py."
+
+  runtime-suites:
+    name: Host runtime & UI regression suites
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Set up Python
+        uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d
+        with:
+          python-version: "3.12"
+      - name: Install runtime test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends jq curl openssl python3
+          if ! command -v node >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends nodejs
+          fi
+          bash --version | head -n 1
+          jq --version
+          curl --version | head -n 1
+          openssl version
+          python3 --version
+          node --version
+      - name: Run mandatory runtime, daemon, resolver, sources, publisher, SDK, and UI suites
+        shell: bash
+        run: sh tests/acceptance/run_suites.sh
+      - name: Run additional QML UI component suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/test_settings.js
+          node tests/test_source_summary.js
+          node tests/test_source_sync.js
+      - name: Run local acceptance checks
+        shell: bash
+        run: python3 tests/acceptance/test_local_acceptance.py

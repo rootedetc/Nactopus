@@ -90,15 +90,25 @@ REQUIRED_MANIFEST_FIELDS = (
 OPTIONAL_MANIFEST_FIELDS = (
     "summary", "changelog", "screenshots", "icon_url",
     "entrypoint", "depends", "lockstep", "min_manager",
+    "hook_timeout_seconds", "prompts", "resources",
 )
 ALL_MANIFEST_FIELDS = set(REQUIRED_MANIFEST_FIELDS) | set(OPTIONAL_MANIFEST_FIELDS)
 CATALOG_ONLY_FIELDS = {"example", "url"}
+CATALOG_SIZE_FIELDS = ("download_bytes", "archive_bytes", "installed_bytes", "file_count")
 PACKAGE_YAML_FIELDS = {
     "id", "name", "version", "author", "description", "category", "firmware",
     "icon", "hardware", "conflicts", "requires_reboot", "settings",
     "entrypoint", "depends", "lockstep", "min_manager",
+    "hook_timeout_seconds", "prompts", "resources",
     "summary", "changelog", "screenshots", "icon_url",
 }
+PROMPT_TYPES = ("confirm", "select", "firmware_confirmation")
+HOOK_TIMEOUT_MIN = 10
+HOOK_TIMEOUT_MAX = 300
+HOOK_TIMEOUT_DEFAULT = 60
+RESOURCE_FIELDS = ("temporary_bytes", "persistent_bytes")
+REPO_DEFAULTS_FIELDS = ("author", "firmware", "license", "version", "lockstep")
+REPO_INHERITABLE_FIELDS = ("author", "firmware", "version")
 CONTROL_FIELDS = {
     "toggle": {"key", "label", "type", "default"},
     "slider": {"key", "label", "type", "min", "max", "step", "default"},
@@ -991,6 +1001,177 @@ def validate_lockstep(
     return result
 
 
+def validate_hook_timeout_seconds(value: Any, where: str) -> int:
+    if not _is_int(value):
+        _fail(f"{where}: must be an integer between {HOOK_TIMEOUT_MIN} and {HOOK_TIMEOUT_MAX}")
+    if not (HOOK_TIMEOUT_MIN <= value <= HOOK_TIMEOUT_MAX):
+        _fail(f"{where}: must be between {HOOK_TIMEOUT_MIN} and {HOOK_TIMEOUT_MAX}")
+    return value
+
+
+def _validate_prompt_when(value: Any, where: str) -> Any:
+    if isinstance(value, str):
+        if not value.strip():
+            _fail(f"{where}: when condition string must be nonempty")
+        return value
+    if isinstance(value, dict):
+        if not value:
+            _fail(f"{where}: when condition mapping must not be empty")
+        for key, cond in value.items():
+            if not _nonempty_str(key):
+                _fail(f"{where}: when condition keys must be nonempty strings")
+            if isinstance(cond, (bool, str)):
+                if isinstance(cond, str) and not cond.strip():
+                    _fail(f"{where}.{key}: must be a nonempty string")
+            elif _is_int(cond):
+                pass
+            elif isinstance(cond, list) and cond and all(_nonempty_str(x) for x in cond):
+                pass
+            else:
+                _fail(
+                    f"{where}.{key}: must be a boolean, integer, nonempty string, "
+                    "or nonempty list of strings"
+                )
+        return value
+    _fail(f"{where}: when must be a nonempty string or mapping")
+
+
+def validate_prompts(prompts: Any, where: str) -> list[dict[str, Any]]:
+    if not isinstance(prompts, list):
+        _fail(f"{where}: must be an array of prompt objects")
+    seen_ids: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for index, prompt in enumerate(prompts):
+        pw = f"{where}[{index}]"
+        if not isinstance(prompt, dict):
+            _fail(f"{pw}: each prompt must be an object")
+        for required in ("id", "type", "label"):
+            if required not in prompt:
+                _fail(f"{pw}.{required}: prompt is missing {required!r}")
+        pid = prompt["id"]
+        if not isinstance(pid, str) or not ID_RE.match(pid):
+            _fail(f"{pw}.id: id {pid!r} must match ^[a-z][a-z0-9_]{{0,63}}$")
+        if pid in seen_ids:
+            _fail(f"{pw}.id: duplicate prompt id {pid!r}")
+        seen_ids.add(pid)
+        ptype = prompt["type"]
+        if ptype not in PROMPT_TYPES:
+            _fail(
+                f"{pw}.type: unknown prompt type {ptype!r} "
+                "(confirm, select and firmware_confirmation are supported)"
+            )
+        if not _nonempty_str(prompt["label"]):
+            _fail(f"{pw}.label: label must be a nonempty string")
+        allowed = {"id", "type", "label", "description", "required", "default", "persist", "when"}
+        if ptype == "select":
+            allowed.add("options")
+            if "options" not in prompt:
+                _fail(f"{pw}.options: select prompt is missing 'options'")
+            options = prompt["options"]
+            if not isinstance(options, list) or not options:
+                _fail(f"{pw}.options: select options must be a nonempty array")
+            for opt in options:
+                if not _nonempty_str(opt):
+                    _fail(f"{pw}.options: select options must be nonempty strings")
+            if len(set(options)) != len(options):
+                _fail(f"{pw}.options: select options must be unique")
+        elif "options" in prompt:
+            _fail(f"{pw}.options: options is only allowed for select prompts, not {ptype!r}")
+        if "description" in prompt and not _nonempty_str(prompt["description"]):
+            _fail(f"{pw}.description: description must be a nonempty string")
+        for bfield in ("required", "persist"):
+            if bfield in prompt and not isinstance(prompt[bfield], bool):
+                _fail(f"{pw}.{bfield}: {bfield} must be a boolean")
+        if "default" in prompt:
+            default = prompt["default"]
+            if ptype == "select":
+                if not isinstance(default, str) or default not in prompt["options"]:
+                    _fail(f"{pw}.default: select prompt default must be one of its options")
+            else:
+                if not isinstance(default, bool):
+                    _fail(f"{pw}.default: {ptype} prompt default must be a boolean")
+        if "when" in prompt:
+            _validate_prompt_when(prompt["when"], f"{pw}.when")
+        extra = sorted(set(prompt.keys()) - allowed)
+        if extra:
+            _fail(f"{pw}.{extra[0]}: unknown field on prompt")
+        copied: dict[str, Any] = {}
+        for k, v in prompt.items():
+            if isinstance(v, list):
+                copied[k] = list(v)
+            elif isinstance(v, dict):
+                copied[k] = {
+                    dk: (list(dv) if isinstance(dv, list) else dv)
+                    for dk, dv in v.items()
+                }
+            else:
+                copied[k] = v
+        result.append(copied)
+    return result
+
+
+def validate_resources(resources: Any, where: str) -> dict[str, int]:
+    if not isinstance(resources, dict):
+        _fail(f"{where}: must be an object")
+    extra = sorted(set(resources.keys()) - set(RESOURCE_FIELDS))
+    if extra:
+        _fail(f"{where}.{extra[0]}: unknown field on resources")
+    result: dict[str, int] = {}
+    for field in RESOURCE_FIELDS:
+        if field in resources:
+            val = resources[field]
+            if not _is_int(val) or val < 0:
+                _fail(f"{where}.{field}: {field} must be a non-negative integer")
+            result[field] = val
+    return result
+
+
+def validate_repo_defaults(data: Any, where: str = "repo.yml") -> dict[str, Any]:
+    if not isinstance(data, dict):
+        _fail(f"{where}: repo.yml root must be a mapping")
+    extra = sorted(set(data.keys()) - set(REPO_DEFAULTS_FIELDS))
+    if extra:
+        _fail(f"{where}.{extra[0]}: unknown field in repo.yml")
+    if "author" in data and not _nonempty_str(data["author"]):
+        _fail(f"{where}.author: must be a nonempty string")
+    if "license" in data and not _nonempty_str(data["license"]):
+        _fail(f"{where}.license: must be a nonempty string")
+    if "version" in data:
+        canonical_version(data["version"], f"{where}.version")
+    if "firmware" in data:
+        _validate_string_list(data["firmware"], f"{where}.firmware", allow_empty=False)
+    if "lockstep" in data and not isinstance(data["lockstep"], bool):
+        _fail(f"{where}.lockstep: must be a boolean")
+    return dict(data)
+
+
+def load_repo_defaults(repo_root: Path) -> dict[str, Any]:
+    repo_yml = Path(repo_root) / "repo.yml"
+    try:
+        info = repo_yml.lstat()
+    except OSError:
+        return {}
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+        _fail(f"{repo_yml}: repo.yml must be a regular file")
+    if info.st_nlink > 1:
+        _fail(f"{repo_yml}: repo.yml must not be a hardlink")
+    data = parse_yaml_file(repo_yml)
+    return validate_repo_defaults(data, str(repo_yml))
+
+
+def apply_repo_defaults(
+    yaml_data: Mapping[str, Any], repo_defaults: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    merged = dict(yaml_data)
+    if not repo_defaults:
+        return merged
+    for field in REPO_INHERITABLE_FIELDS:
+        if field not in merged and field in repo_defaults:
+            val = repo_defaults[field]
+            merged[field] = list(val) if isinstance(val, list) else val
+    return merged
+
+
 def _validate_entrypoint_string(value: Any, where: str) -> str:
     if not isinstance(value, str) or not value:
         _fail(f"{where}: entrypoint must be a nonempty string")
@@ -1093,6 +1274,14 @@ def _validate_manifest_object(
     if "min_manager" in manifest:
         mm = manifest["min_manager"]
         canonical_version(mm, f"{where}.min_manager")
+    if "hook_timeout_seconds" in manifest:
+        validate_hook_timeout_seconds(
+            manifest["hook_timeout_seconds"], f"{where}.hook_timeout_seconds"
+        )
+    if "prompts" in manifest:
+        validate_prompts(manifest["prompts"], f"{where}.prompts")
+    if "resources" in manifest:
+        validate_resources(manifest["resources"], f"{where}.resources")
 
 
 @dataclass
@@ -1111,6 +1300,9 @@ class PackageSource:
     min_manager: str | None
     changelog: Any | None
     manifest_base: dict[str, Any]
+    hook_timeout_seconds: int | None = None
+    prompts: list[dict[str, Any]] | None = None
+    resources: dict[str, int] | None = None
 
 
 def _check_regular(path: Path, where: str) -> os.stat_result:
@@ -1164,7 +1356,9 @@ def _walk_payload(payload_dir: Path, where: str) -> tuple[set[str], dict[str, Pa
     return dirs, files
 
 
-def parse_package_source(pkg_dir: Path) -> PackageSource:
+def parse_package_source(
+    pkg_dir: Path, *, repo_defaults: Mapping[str, Any] | None = None
+) -> PackageSource:
     pkg_dir = Path(pkg_dir)
     where = str(pkg_dir)
     info = _check_regular(pkg_dir, where)
@@ -1203,6 +1397,8 @@ def parse_package_source(pkg_dir: Path) -> PackageSource:
     unknown = set(data) - PACKAGE_YAML_FIELDS
     if unknown:
         _fail(f"{yw}: field {sorted(unknown)[0]!r}: unknown field")
+    if repo_defaults:
+        data = apply_repo_defaults(data, repo_defaults)
     for required in (
         "id", "name", "version", "author", "description", "category", "firmware"
     ):
@@ -1288,6 +1484,18 @@ def parse_package_source(pkg_dir: Path) -> PackageSource:
             _fail(f"{yw}: field 'min_manager': must be a version string")
         min_manager = canonical_version(mm, f"{yw}: field 'min_manager'")
 
+    hook_timeout_seconds: int | None = None
+    if "hook_timeout_seconds" in data:
+        hook_timeout_seconds = validate_hook_timeout_seconds(
+            data["hook_timeout_seconds"], f"{yw}: field 'hook_timeout_seconds'"
+        )
+    prompts: list[dict[str, Any]] | None = None
+    if "prompts" in data:
+        prompts = validate_prompts(data["prompts"], f"{yw}: field 'prompts'")
+    resources: dict[str, int] | None = None
+    if "resources" in data:
+        resources = validate_resources(data["resources"], f"{yw}: field 'resources'")
+
     # Optional metadata (validated under existing rules)
     for field in ("summary", "screenshots", "icon_url"):
         if field in data:
@@ -1321,6 +1529,12 @@ def parse_package_source(pkg_dir: Path) -> PackageSource:
         manifest_base["lockstep"] = lockstep
     if min_manager is not None:
         manifest_base["min_manager"] = min_manager
+    if hook_timeout_seconds is not None:
+        manifest_base["hook_timeout_seconds"] = hook_timeout_seconds
+    if prompts is not None:
+        manifest_base["prompts"] = prompts
+    if resources is not None:
+        manifest_base["resources"] = resources
     manifest_base["requires_reboot"] = requires_reboot
     manifest_base["settings_schema"] = settings_schema
 
@@ -1349,6 +1563,9 @@ def parse_package_source(pkg_dir: Path) -> PackageSource:
         min_manager=min_manager,
         changelog=data.get("changelog") if "changelog" in data else None,
         manifest_base=manifest_base,
+        hook_timeout_seconds=hook_timeout_seconds,
+        prompts=prompts,
+        resources=resources,
     )
 
 
@@ -1753,6 +1970,12 @@ def _manifest_from_source(
         manifest["lockstep"] = list(source.lockstep)
     if source.min_manager is not None:
         manifest["min_manager"] = source.min_manager
+    if source.hook_timeout_seconds is not None:
+        manifest["hook_timeout_seconds"] = source.hook_timeout_seconds
+    if source.prompts is not None:
+        manifest["prompts"] = [dict(p) for p in source.prompts]
+    if source.resources is not None:
+        manifest["resources"] = dict(source.resources)
     manifest["sha256"] = payload_sha
     return manifest
 
@@ -1850,11 +2073,48 @@ def compile_package(
     archive_sha = _sha256(archive_bytes)
     return manifest, manifest_bytes, archive_bytes, payload_sha, archive_sha
 
+def _measure_archive_sizes(
+    archive_bytes: bytes,
+    files_in_archive: Mapping[str, bytes] | None = None,
+) -> dict[str, int]:
+    """Compute deterministic catalog size metadata from archive bytes."""
+    download_bytes = len(archive_bytes)
+    decompressed = 0
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(archive_bytes), mode="rb") as gz:
+            while True:
+                chunk = gz.read(65536)
+                if not chunk:
+                    break
+                decompressed += len(chunk)
+                if decompressed > MAX_UNCOMPRESSED_BYTES:
+                    _fail(
+                        f"uncompressed archive exceeds {MAX_UNCOMPRESSED_BYTES} bytes"
+                    )
+    except OSError as exc:
+        _fail(f"cannot decompress archive to compute size metadata: {exc}")
+    if files_in_archive is None:
+        files_in_archive, _, _ = inspect_archive(archive_bytes, "archive")
+    payload_files = {
+        name: data
+        for name, data in files_in_archive.items()
+        if name.startswith("payload/")
+    }
+    return {
+        "download_bytes": download_bytes,
+        "archive_bytes": decompressed,
+        "installed_bytes": sum(len(data) for data in payload_files.values()),
+        "file_count": len(payload_files),
+    }
+
+
 def build_catalog_entry(
     manifest: Mapping[str, Any],
     payload_sha: str,
     archive_sha: str,
     url: str,
+    *,
+    archive_bytes: bytes | None = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {}
     for key, value in manifest.items():
@@ -1865,6 +2125,10 @@ def build_catalog_entry(
     entry["example"] = False
     entry["url"] = url
     entry["sha256"] = archive_sha
+    if archive_bytes is not None:
+        sizes = _measure_archive_sizes(archive_bytes)
+        for field in CATALOG_SIZE_FIELDS:
+            entry[field] = sizes[field]
     return entry
 
 
@@ -2390,7 +2654,7 @@ def verify_asset_bundle(
         # Build manifest-shaped dict for validation/parity.
         manifest_like = {}
         for key, value in entry.items():
-            if key in ("example", "url"):
+            if key in ("example", "url") or key in CATALOG_SIZE_FIELDS:
                 continue
             if key == "payload_sha256":
                 manifest_like["sha256"] = value
@@ -2398,10 +2662,13 @@ def verify_asset_bundle(
                 continue
             else:
                 manifest_like[key] = value
-        allowed_catalog = ALL_MANIFEST_FIELDS | {"payload_sha256", "example", "url"}
+        allowed_catalog = ALL_MANIFEST_FIELDS | {"payload_sha256", "example", "url"} | set(CATALOG_SIZE_FIELDS)
         unknown_catalog = set(entry) - allowed_catalog
         if unknown_catalog:
             _fail(f"{ew}.{sorted(unknown_catalog)[0]}: unknown catalog field")
+        for sfield in CATALOG_SIZE_FIELDS:
+            if sfield in entry and (not _is_int(entry[sfield]) or entry[sfield] < 0):
+                _fail(f"{ew}.{sfield}: must be a non-negative integer")
         _validate_manifest_object(
             manifest_like,
             ew,
@@ -2444,7 +2711,7 @@ def verify_asset_bundle(
         # Allow legacy app packages without entrypoint, but if present validate done.
         expected_manifest: dict[str, Any] = {}
         for key, value in entry.items():
-            if key in ("example", "url"):
+            if key in ("example", "url") or key in CATALOG_SIZE_FIELDS:
                 continue
             if key == "payload_sha256":
                 expected_manifest["sha256"] = value
@@ -2467,6 +2734,14 @@ def verify_asset_bundle(
             )
         if payload_sha != entry["payload_sha256"]:
             _fail(f"{label}: payload digest mismatch for {asset_name}")
+        if any(sfield in entry for sfield in CATALOG_SIZE_FIELDS):
+            actual_sizes = _measure_archive_sizes(archive_bytes, files_in_archive)
+            for sfield in CATALOG_SIZE_FIELDS:
+                if sfield in entry and entry[sfield] != actual_sizes[sfield]:
+                    _fail(
+                        f"{label}: {sfield} mismatch for {asset_name}: "
+                        f"catalog has {entry[sfield]}, archive has {actual_sizes[sfield]}"
+                    )
     validate_catalog_dependencies(packages, f"{label}.catalog")
     return {
         "catalog": catalog,
@@ -3085,7 +3360,13 @@ def fetch_prior_catalog(
     public_base: str,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Return (release, verified_info) for the newest verified published catalog."""
-    releases = client.list_releases()
+    try:
+        releases = client.list_releases()
+    except PublisherError as exc:
+        _fail(
+            "inaccessible prior release history (fail-closed: refusing to assume "
+            f"no prior release exists): {exc}"
+        )
     candidates = [
         r for r in releases
         if isinstance(r, dict)
@@ -3104,21 +3385,43 @@ def fetch_prior_catalog(
         rid = release.get("id")
         if not isinstance(rid, int):
             continue
-        assets = client.list_release_assets(rid)
-        by_name = _visible_release_assets_map(assets, f"prior release {tag_name}")
+        try:
+            assets = client.list_release_assets(rid)
+        except PublisherError as exc:
+            _fail(
+                f"inaccessible prior release history for {tag_name} (fail-closed: "
+                f"refusing to assume no prior release exists): {exc}"
+            )
+        try:
+            by_name = _visible_release_assets_map(assets, f"prior release {tag_name}")
+        except PublisherError as exc:
+            _fail(
+                f"invalid prior release history for {tag_name} (fail-closed): {exc}"
+            )
         if "nactopus.json" not in by_name:
             continue
         downloaded: dict[str, bytes] = {}
         for name, asset in by_name.items():
-            downloaded[name] = client.download_asset(asset, name)
-        info = verify_asset_bundle(
-            downloaded,
-            owner=owner,
-            repo=repo,
-            tag=tag_name,
-            public_base=public_base,
-            label=f"prior release {tag_name}", prior_release=True,
-        )
+            try:
+                downloaded[name] = client.download_asset(asset, name)
+            except PublisherError as exc:
+                _fail(
+                    f"inaccessible prior release history for {tag_name} asset {name!r} "
+                    f"(fail-closed: refusing to assume no prior release exists): {exc}"
+                )
+        try:
+            info = verify_asset_bundle(
+                downloaded,
+                owner=owner,
+                repo=repo,
+                tag=tag_name,
+                public_base=public_base,
+                label=f"prior release {tag_name}", prior_release=True,
+            )
+        except PublisherError as exc:
+            _fail(
+                f"invalid prior release history for {tag_name} (fail-closed): {exc}"
+            )
         return release, info
     return None, None
 
@@ -3183,7 +3486,7 @@ def validate_against_prior(
         _fail("--initial-release cannot be used because a prior published catalog exists")
     prior_packages = prior_catalog.get("packages")
     if not isinstance(prior_packages, list):
-        _fail("prior catalog packages must be an array")
+        _fail("invalid prior release history: prior catalog packages must be an array")
     prior_by_id: dict[str, dict[str, Any]] = {}
     for p in prior_packages:
         if isinstance(p, dict) and isinstance(p.get("id"), str):
@@ -3222,8 +3525,11 @@ def validate_against_prior(
                     f"{pkg_id}: changed archive bytes at existing version {new_entry['version']}"
                 )
             # All catalog fields other than the tag-relative URL must also remain stable.
+            # Allow additive migration of auto-emitted size metadata absent from legacy catalogs.
             for field in set(new_entry) | set(prior_entry):
                 if field in ("url", "sha256"):
+                    continue
+                if field in CATALOG_SIZE_FIELDS and field not in prior_entry:
                     continue
                 if new_entry.get(field) != prior_entry.get(field):
                     _fail(
@@ -3357,11 +3663,12 @@ def build_release_assets(
     key_path: Path | None,
     repo_overrides: Mapping[str, str | None],
 ) -> tuple[dict[str, bytes], dict[str, Any]]:
+    repo_defaults = load_repo_defaults(repo_root)
     sources: list[PackageSource] = []
     seen_ids: set[str] = set()
     seen_assets: set[str] = set()
     for rel_dir in selected_dirs:
-        src = parse_package_source(repo_root / rel_dir)
+        src = parse_package_source(repo_root / rel_dir, repo_defaults=repo_defaults)
         if src.pkg_id in seen_ids:
             _fail(f"duplicate package id {src.pkg_id!r} across selected directories")
         seen_ids.add(src.pkg_id)
@@ -3370,6 +3677,14 @@ def build_release_assets(
             _fail(f"duplicate asset name {asset_name!r}")
         seen_assets.add(asset_name)
         sources.append(src)
+    if repo_defaults.get("lockstep") is True and len(sources) > 1:
+        versions = {s.pkg_id: s.version for s in sources}
+        if len(set(versions.values())) != 1:
+            detail = ", ".join(f"{pid}={ver}" for pid, ver in sorted(versions.items()))
+            _fail(
+                "repo.yml lockstep violation: all packages in this repository must share "
+                f"one version ({detail})"
+            )
     release_body, section_notes = parse_release_changelog(markdown, tag, sources)
     prior_entries: dict[str, dict[str, Any]] = {}
     if prior_catalog is not None:
@@ -3401,7 +3716,9 @@ def build_release_assets(
                 f"{public_base.rstrip('/')}/{owner}/{repo}/releases/download/"
                 f"{tag}/{urllib.parse.quote(asset_name, safe='')}"
             )
-            entry = build_catalog_entry(manifest, payload_sha, archive_sha, url)
+            entry = build_catalog_entry(
+                manifest, payload_sha, archive_sha, url, archive_bytes=archive_bytes
+            )
             archives[asset_name] = archive_bytes
             entries.append(entry)
         validate_catalog_dependencies(entries, "catalog")
@@ -3659,8 +3976,9 @@ def _run_publish_inner(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
                         prior_tag = None
             if prior_catalog is None and not initial_release:
                 _fail(
-                    "no prior published catalog exists; pass --initial-release "
-                    "(or initial_release: true) to explicitly publish the first release"
+                    "no prior published catalog exists in repository history; pass "
+                    "--initial-release (or initial_release: true) to explicitly publish "
+                    "the first release"
                 )
             if prior_release is not None:
                 prior_tag = prior_release.get("tag_name") or prior_tag

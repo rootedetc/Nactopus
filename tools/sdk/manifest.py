@@ -19,14 +19,21 @@ REQUIRED_FIELDS = (
     "sha256", "requires_reboot", "settings_schema",
 )
 OPTIONAL_RICH_FIELDS = ("summary", "changelog", "screenshots", "icon_url")
-OPTIONAL_NEW_FIELDS = ("entrypoint", "depends", "lockstep", "min_manager")
-CATALOG_ONLY_FIELDS = ("payload_sha256", "example", "url")
+OPTIONAL_NEW_FIELDS = (
+    "entrypoint", "depends", "lockstep", "min_manager",
+    "hook_timeout_seconds", "prompts", "resources",
+)
+CATALOG_ONLY_FIELDS = (
+    "payload_sha256", "example", "url",
+    "download_bytes", "archive_bytes", "installed_bytes", "file_count",
+)
 ALLOWED_MANIFEST_FIELDS = set(REQUIRED_FIELDS) | set(OPTIONAL_RICH_FIELDS) | set(OPTIONAL_NEW_FIELDS)
 YAML_ROOT_FIELDS = (
     "id", "name", "version", "author", "description", "category",
     "icon", "firmware", "hardware", "conflicts", "requires_reboot",
     "settings", "summary", "changelog", "screenshots", "icon_url",
     "entrypoint", "depends", "lockstep", "min_manager",
+    "hook_timeout_seconds", "prompts", "resources",
 )
 YAML_REQUIRED_FIELDS = (
     "id", "name", "version", "author", "description", "category", "firmware",
@@ -37,8 +44,17 @@ COMPILED_FIELD_ORDER = (
     "id", "name", "version", "author", "description", "category", "icon",
     "firmware", "hardware", "conflicts", "requires_reboot", "settings_schema",
     "summary", "changelog", "screenshots", "icon_url",
-    "entrypoint", "depends", "lockstep", "min_manager", "sha256",
+    "entrypoint", "depends", "lockstep", "min_manager",
+    "hook_timeout_seconds", "prompts", "resources", "sha256",
 )
+
+PROMPT_TYPES = ("confirm", "select", "firmware_confirmation")
+HOOK_TIMEOUT_MIN = 10
+HOOK_TIMEOUT_MAX = 300
+HOOK_TIMEOUT_DEFAULT = 60
+RESOURCE_FIELDS = ("temporary_bytes", "persistent_bytes")
+REPO_DEFAULTS_FIELDS = ("author", "firmware", "license", "version", "lockstep")
+REPO_INHERITABLE_FIELDS = ("author", "firmware", "version")
 
 
 def _is_int(value):
@@ -283,6 +299,159 @@ def validate_settings_values(
     return merged
 
 
+def validate_hook_timeout_seconds(value, *, source="manifest.json"):
+    if not _is_int(value):
+        _err(source, "hook_timeout_seconds", "must be an integer between 10 and 300")
+    if not (HOOK_TIMEOUT_MIN <= value <= HOOK_TIMEOUT_MAX):
+        _err(
+            source, "hook_timeout_seconds",
+            f"must be between {HOOK_TIMEOUT_MIN} and {HOOK_TIMEOUT_MAX}",
+        )
+    return value
+
+
+def _validate_prompt_when(value, *, source, field):
+    if isinstance(value, str):
+        if not value.strip():
+            _err(source, field, "when condition string must be nonempty")
+        return value
+    if isinstance(value, dict):
+        if not value:
+            _err(source, field, "when condition mapping must not be empty")
+        for key, cond in value.items():
+            if not _nonempty_str(key):
+                _err(source, field, "when condition keys must be nonempty strings")
+            if isinstance(cond, (bool, str)):
+                if isinstance(cond, str) and not cond.strip():
+                    _err(source, f"{field}.{key}", "must be a nonempty string")
+            elif _is_int(cond):
+                pass
+            elif isinstance(cond, list) and cond and all(_nonempty_str(x) for x in cond):
+                pass
+            else:
+                _err(
+                    source, f"{field}.{key}",
+                    "must be a boolean, integer, nonempty string, or nonempty list of strings",
+                )
+        return value
+    _err(source, field, "when must be a nonempty string or mapping")
+
+
+def validate_prompts(prompts, *, source="manifest.json"):
+    if not isinstance(prompts, list):
+        _err(source, "prompts", "must be an array of prompt objects")
+    seen_ids = set()
+    for index, prompt in enumerate(prompts):
+        prefix = f"prompts[{index}]"
+        if not isinstance(prompt, dict):
+            _err(source, prefix, "each prompt must be an object")
+        for required in ("id", "type", "label"):
+            if required not in prompt:
+                _err(source, f"{prefix}.{required}", f"prompt is missing {required!r}")
+        pid = prompt["id"]
+        if not is_valid_id(pid):
+            _err(source, f"{prefix}.id", f"id {pid!r} must match ^[a-z][a-z0-9_]{{0,63}}$")
+        if pid in seen_ids:
+            _err(source, f"{prefix}.id", f"duplicate prompt id {pid!r}")
+        seen_ids.add(pid)
+        ptype = prompt["type"]
+        if ptype not in PROMPT_TYPES:
+            _err(
+                source, f"{prefix}.type",
+                f"unknown prompt type {ptype!r} (confirm, select and firmware_confirmation are supported)",
+            )
+        if not _nonempty_str(prompt["label"]):
+            _err(source, f"{prefix}.label", "label must be a nonempty string")
+        allowed = {"id", "type", "label", "description", "required", "default", "persist", "when"}
+        if ptype == "select":
+            allowed.add("options")
+            if "options" not in prompt:
+                _err(source, f"{prefix}.options", "select prompt is missing 'options'")
+            options = prompt["options"]
+            if not isinstance(options, list) or not options:
+                _err(source, f"{prefix}.options", "select options must be a nonempty array")
+            for opt in options:
+                if not _nonempty_str(opt):
+                    _err(source, f"{prefix}.options", "select options must be nonempty strings")
+            if len(set(options)) != len(options):
+                _err(source, f"{prefix}.options", "select options must be unique")
+        elif "options" in prompt:
+            _err(source, f"{prefix}.options", f"options is only allowed for select prompts, not {ptype!r}")
+        if "description" in prompt and not _nonempty_str(prompt["description"]):
+            _err(source, f"{prefix}.description", "description must be a nonempty string")
+        for bfield in ("required", "persist"):
+            if bfield in prompt and not isinstance(prompt[bfield], bool):
+                _err(source, f"{prefix}.{bfield}", f"{bfield} must be a boolean")
+        if "default" in prompt:
+            default = prompt["default"]
+            if ptype == "select":
+                if not isinstance(default, str) or default not in prompt["options"]:
+                    _err(source, f"{prefix}.default", "select prompt default must be one of its options")
+            else:
+                if not isinstance(default, bool):
+                    _err(source, f"{prefix}.default", f"{ptype} prompt default must be a boolean")
+        if "when" in prompt:
+            _validate_prompt_when(prompt["when"], source=source, field=f"{prefix}.when")
+        extra = sorted(set(prompt.keys()) - allowed)
+        if extra:
+            _err(source, f"{prefix}.{extra[0]}", "unknown field on prompt")
+    return prompts
+
+
+def validate_resources(resources, *, source="manifest.json"):
+    if not isinstance(resources, dict):
+        _err(source, "resources", "must be an object")
+    extra = sorted(set(resources.keys()) - set(RESOURCE_FIELDS))
+    if extra:
+        _err(source, f"resources.{extra[0]}", "unknown field on resources")
+    for field in RESOURCE_FIELDS:
+        if field in resources:
+            val = resources[field]
+            if not _is_int(val) or val < 0:
+                _err(source, f"resources.{field}", f"{field} must be a non-negative integer")
+    return resources
+
+
+def validate_repo_defaults(data, *, source="repo.yml"):
+    """Validate optional repo.yml shared defaults."""
+    if not isinstance(data, dict):
+        _err(source, "repo", "repo.yml root must be a mapping")
+    extra = sorted(set(data.keys()) - set(REPO_DEFAULTS_FIELDS))
+    if extra:
+        _err(source, extra[0], "unknown field in repo.yml")
+    if "author" in data and not _nonempty_str(data["author"]):
+        _err(source, "author", "must be a nonempty string")
+    if "license" in data and not _nonempty_str(data["license"]):
+        _err(source, "license", "must be a nonempty string")
+    if "version" in data:
+        try:
+            parse_version(data["version"])
+        except VersionError as exc:
+            _err(source, "version", str(exc))
+    if "firmware" in data:
+        fw = data["firmware"]
+        if not isinstance(fw, list) or not fw:
+            _err(source, "firmware", "must be a nonempty array of firmware strings")
+        for index, item in enumerate(fw):
+            if not _nonempty_str(item):
+                _err(source, f"firmware[{index}]", "firmware entries must be nonempty strings")
+    if "lockstep" in data and not isinstance(data["lockstep"], bool):
+        _err(source, "lockstep", "must be a boolean")
+    return data
+
+
+def apply_repo_defaults(yaml_data, repo_defaults):
+    """Return a copy of yaml_data with missing inheritable defaults filled in."""
+    if not repo_defaults or not isinstance(yaml_data, dict):
+        return yaml_data
+    merged = dict(yaml_data)
+    for field in REPO_INHERITABLE_FIELDS:
+        if field not in merged and field in repo_defaults:
+            val = repo_defaults[field]
+            merged[field] = list(val) if isinstance(val, list) else val
+    return merged
+
+
 def validate_optional_new_fields(
     manifest,
     *,
@@ -387,6 +556,15 @@ def validate_optional_new_fields(
             parse_version(manifest["min_manager"])
         except VersionError as exc:
             _err(source, "min_manager", str(exc))
+
+    if "hook_timeout_seconds" in manifest:
+        validate_hook_timeout_seconds(manifest["hook_timeout_seconds"], source=source)
+
+    if "prompts" in manifest:
+        validate_prompts(manifest["prompts"], source=source)
+
+    if "resources" in manifest:
+        validate_resources(manifest["resources"], source=source)
     return manifest
 
 

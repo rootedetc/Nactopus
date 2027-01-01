@@ -126,7 +126,7 @@ JQ=${NACTOPUS_JQ:-$ROOT/bin/jq}
 [ -x "$JQ" ] || JQ=$(find_cmd jq 2>/dev/null)
 [ -n "$JQ" ] || { echo 'jq is required.' >&2; exit 1; }
 
-for path in "$RUN" "$RUN/req" "$RUN/broken" "$RUN/launch-req" "$RUN/queue.json" "$RUN/progress.json" "$RUN/img" "$RUN/launch" "$RUN/launch-leases" "$RUN/launch-results"; do
+for path in "$RUN" "$RUN/req" "$RUN/broken" "$RUN/launch-req" "$RUN/queue.json" "$RUN/progress.json" "$RUN/prompt.json" "$RUN/prompt-response.json" "$RUN/img" "$RUN/launch" "$RUN/launch-leases" "$RUN/launch-results"; do
     [ ! -L "$path" ] || exit 1
 done
 mkdir -p "$RUN" "$RUN/img" "$RUN/launch" "$RUN/launch-leases" "$RUN/launch-results" &&
@@ -137,6 +137,8 @@ media_lock=$RUN/media.lock
 token=$RUN/worker.lock.tmp.$$
 QUEUE_FILE=$RUN/queue.json
 PROGRESS_FILE=$RUN/progress.json
+PROMPT_FILE=$RUN/prompt.json
+PROMPT_RESPONSE_FILE=$RUN/prompt-response.json
 RECENT_IDS_FILE=$RUN/recent-ids
 BOOT_CHECKED_MARKER=$RUN/boot-update-checked
 PROMPT_DISMISSED_MARKER=$RUN/update-prompt-dismissed
@@ -165,6 +167,7 @@ worker_id=''
 worker_action=''
 worker_pkg=''
 worker_source_id=''
+worker_start_ts=''
 worker_is_boot_check=false
 worker_mode='legacy'
 worker_struct_action=''
@@ -325,7 +328,7 @@ cleanup_all() {
         fi
         rm -f "$SETTINGS_BACKUP_META" "$SETTINGS_BACKUP_FILE"
     fi
-    rm -f "$PEM_REQUEST_FILE" "$PEM_REQUEST_FILE.$$" "$lock/pemder."* "$lock/pemder.check."*
+    rm -f "$PEM_REQUEST_FILE" "$PEM_REQUEST_FILE.$$" "$lock/pemder."* "$lock/pemder.check."* "$PROMPT_RESPONSE_FILE.$$"
     release_media_lock
     rm -f "$PROGRESS_FILE" "$PROGRESS_FILE.$$"
     release_lock
@@ -425,6 +428,68 @@ valid_token() {
 valid_launch_token() {
     [ -n "$1" ] && [ "${#1}" -le 80 ] || return 1
     case $1 in *[!A-Za-z0-9-]*) return 1 ;; esac
+}
+
+valid_prompt_id() {
+    [ -n "$1" ] && [ "${#1}" -le 64 ] || return 1
+    case $1 in *[!A-Za-z0-9_-]*) return 1 ;; esac
+}
+
+read_active_prompt_json() {
+    if [ ! -f "$PROMPT_FILE" ] || [ -L "$PROMPT_FILE" ] || [ ! -r "$PROMPT_FILE" ]; then
+        printf 'null'
+        return 0
+    fi
+    _rap_out=$("$JQ" -ce '
+        if type != "object" then null
+        else
+            (.type) as $t |
+            if ((.id | type) != "string") or ((.id | length) == 0) or ((.id | length) > 64) or ((.id | test("^[A-Za-z0-9_-]+$")) | not) then null
+            elif ([ "confirm", "choose", "notice" ] | index($t)) == null then null
+            elif ((.title | type) != "string") or ((.message | type) != "string") then null
+            else {
+                id: .id,
+                type: $t,
+                title: .title,
+                message: .message,
+                yesLabel: (if (.yesLabel | type) == "string" and (.yesLabel | length) > 0 then .yesLabel else "Yes" end),
+                noLabel: (if (.noLabel | type) == "string" and (.noLabel | length) > 0 then .noLabel else "No" end),
+                okLabel: (if (.okLabel | type) == "string" and (.okLabel | length) > 0 then .okLabel else "OK" end),
+                options: (if (.options | type) == "array" then [.options[] | select(type == "string")] else [] end),
+                default: (if (.default | type) == "string" then .default else "" end),
+                timeout: (if (.timeout | type) == "number" and .timeout >= 1 and .timeout <= 300 then (.timeout | floor) else 60 end),
+                created_at: (if (.created_at | type) == "number" and .created_at >= 0 then (.created_at | floor) else 0 end)
+            }
+            end
+        end
+    ' "$PROMPT_FILE" 2>/dev/null || printf 'null')
+    [ -n "$_rap_out" ] || _rap_out='null'
+    printf '%s' "$_rap_out"
+}
+
+enrich_active_job_json() {
+    _eaj_raw=$1 _eaj_now=$2
+    if [ -z "$_eaj_raw" ] || [ "$_eaj_raw" = null ]; then
+        printf 'null'
+        return 0
+    fi
+    _eaj_elapsed=0
+    case $worker_start_ts in
+        ''|*[!0-9]*) _eaj_elapsed=0 ;;
+        *)
+            _eaj_elapsed=$((_eaj_now - worker_start_ts))
+            [ "$_eaj_elapsed" -ge 0 ] 2>/dev/null || _eaj_elapsed=0
+            ;;
+    esac
+    printf '%s' "$_eaj_raw" | "$JQ" -c --argjson elapsed "$_eaj_elapsed" '
+        if type == "object" then
+            . + {
+                step_index: (if (.step_index | type) == "number" and .step_index >= 0 then (.step_index | floor) else 0 end),
+                step_total: (if (.step_total | type) == "number" and .step_total >= 0 then (.step_total | floor) else 0 end),
+                elapsed_s: $elapsed
+            }
+        else null end
+    ' 2>/dev/null || printf 'null'
 }
 
 valid_fingerprint() {
@@ -936,7 +1001,7 @@ publish_state() {
             online:false,daemon_alive:true,nactopus_version:$ver,nand_minimal:true,
             repo_url:"",device:{wave:"unknown",firmware:"unknown",hardware:[]},
             rescue:{available:false,backup_available:false,boot_count:0,overlay_disabled:false,tweaks_disabled:false,last_backup:"Disabled (minimal NAND)",partition_ok:true},
-            last_ack_id:"",active_job:null,queue:[],
+            last_ack_id:"",active_job:null,prompt:null,queue:[],
             self_update:{current_version:$ver,available:false,version:"",changelog:"",requires_reboot:false,checked:false,applied_version:"",error:""},
             update_prompt:{pending:false,dismissed:false,checked_this_boot:false,self_update:{available:false,version:"",changelog:""},package_updates:[],total_count:0},
             media_cache:{},sources:[],catalog:[],installed:[],last_result:null
@@ -944,6 +1009,8 @@ publish_state() {
     fi
     ensure_last_result_file
 
+    _now_ts=$(date +%s)
+    case $_now_ts in ''|*[!0-9]*) _now_ts=0 ;; esac
     _busy_flag=false
     _busy_pkg=''
     _active_job='null'
@@ -959,7 +1026,7 @@ publish_state() {
                 --arg pkg "$worker_pkg" \
                 --arg sid "$worker_source_id" \
                 --arg detail "Running ${worker_action}..." \
-                '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"running",percent:5,detail:$detail}')
+                '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"running",percent:5,detail:$detail,step_index:0,step_total:0,elapsed_s:0}')
         fi
     elif [ -n "$worker_pid" ]; then
         # Worker exited; keep busy=true until reap_worker finishes reading rc/err
@@ -969,10 +1036,12 @@ publish_state() {
             _active_job=$(cat "$PROGRESS_FILE")
         fi
     fi
+    _active_job=$(enrich_active_job_json "$_active_job" "$_now_ts")
+    _prompt_json=$(read_active_prompt_json)
 
     _queue_json=$(cat "$QUEUE_FILE" 2>/dev/null || printf '[]')
     "$JQ" \
-        --argjson now "$(date +%s)" \
+        --argjson now "$_now_ts" \
         --argjson busy_flag "$_busy_flag" \
         --arg busy "$_busy_pkg" \
         --arg status "$_status" \
@@ -982,6 +1051,7 @@ publish_state() {
         --argjson rok "$_rok" \
         --arg rerr "$_rerr" \
         --argjson active_job "$_active_job" \
+        --argjson prompt "$_prompt_json" \
         --argjson queue "$_queue_json" \
         --slurpfile lr "$LAST_RESULT_FILE" \
         '. + {
@@ -991,6 +1061,7 @@ publish_state() {
             busy_pkg: $busy,
             last_ack_id: $ack,
             active_job: $active_job,
+            prompt: $prompt,
             queue: $queue,
             last_status: $status,
             last_request: { id: $rid, action: $ract, ok: $rok, error: $rerr },
@@ -1048,10 +1119,13 @@ publish_worker_start_state() {
             --arg pkg "$worker_pkg" \
             --arg sid "$worker_source_id" \
             --arg detail "Running ${worker_action}..." \
-            '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"running",percent:5,detail:$detail}')
+            '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"running",percent:5,detail:$detail,step_index:0,step_total:0,elapsed_s:0}')
     fi
+    _pws_now=$(date +%s)
+    case $_pws_now in ''|*[!0-9]*) _pws_now=0 ;; esac
+    _pws_active=$(enrich_active_job_json "$_pws_active" "$_pws_now")
     if "$JQ" \
-        --argjson now "$(date +%s)" \
+        --argjson now "$_pws_now" \
         --arg ack "$last_ack_id" \
         --arg id "$worker_id" \
         --arg action "$worker_action" \
@@ -1547,6 +1621,8 @@ launch_worker() {
     worker_action=$_sw_action
     worker_pkg=$_sw_pkg
     worker_source_id=$_sw_sid
+    worker_start_ts=$(date +%s)
+    case $worker_start_ts in ''|*[!0-9]*) worker_start_ts=0 ;; esac
     worker_is_boot_check=$_sw_is_boot
     worker_mode=$w_mode
     worker_struct_action=$w_struct_action
@@ -1582,7 +1658,7 @@ launch_worker() {
             --arg pkg "$worker_pkg" \
             --arg sid "$worker_source_id" \
             --arg detail "Starting ${worker_action}..." \
-            '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"starting",percent:5,detail:$detail}' \
+            '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:"starting",percent:5,detail:$detail,step_index:0,step_total:0,elapsed_s:0}' \
             > "$PROGRESS_FILE.$$" 2>/dev/null &&
             chmod 644 "$PROGRESS_FILE.$$" 2>/dev/null &&
             mv -f "$PROGRESS_FILE.$$" "$PROGRESS_FILE" 2>/dev/null || rm -f "$PROGRESS_FILE.$$"
@@ -1603,6 +1679,7 @@ launch_worker() {
             export NACTOPUS_JOB_ACTION="$worker_action"
             export NACTOPUS_JOB_PACKAGE="$worker_pkg"
             export NACTOPUS_JOB_SOURCE_ID="$worker_source_id"
+            export NACTOPUS_JOB_START_TS="$worker_start_ts"
         fi
         execute_worker "$@"
     ) &
@@ -1869,6 +1946,7 @@ reap_worker() {
     worker_action=''
     worker_pkg=''
     worker_source_id=''
+    worker_start_ts=''
     worker_is_boot_check=false
     worker_mode='legacy'
     worker_struct_action=''
@@ -2456,6 +2534,45 @@ while :; do
                 last_id=$id; last_action=$action; last_ok=true; last_err=''
                 [ -z "$worker_pid" ] && last_status='Ready.'
                 publish_state "$last_status" "$last_id" "$last_action" "$last_ok" "$last_err"
+                rm -f "$request"
+                _did_work=true ;;
+
+            prompt_answer)
+                _pa_pid=$("$JQ" -r '.prompt_id | if type == "string" and (test("[\\r\\n\\x00]") | not) then . else "" end' "$request" 2>/dev/null)
+                _pa_cancelled=$("$JQ" -r 'if has("cancelled") then (if (.cancelled | type) == "boolean" then (if .cancelled then "true" else "false" end) else "invalid" end) else "false" end' "$request" 2>/dev/null)
+                _pa_val=$("$JQ" -r 'if has("value") then (if (.value | type) == "string" then (if (.value | test("\\x00")) then "" else .value end) elif (.value | type) == "boolean" then (if .value then "yes" else "no" end) else "" end) else "" end' "$request" 2>/dev/null)
+                _pa_bad_val=$("$JQ" -r 'if has("value") and ((.value | type) != "string") and ((.value | type) != "boolean") and (.value != null) then "true" elif ((.value | type) == "string") and (.value | test("\\x00")) then "true" else "false" end' "$request" 2>/dev/null)
+                if ! valid_prompt_id "$_pa_pid"; then
+                    reject_request_now "$id" "$action" invalid_input 'Missing or invalid prompt_id.' '{}'
+                elif [ "$_pa_cancelled" = invalid ] || [ "$_pa_bad_val" = true ]; then
+                    reject_request_now "$id" "$action" invalid_input 'Invalid prompt_answer payload.' '{}'
+                elif [ ! -f "$PROMPT_FILE" ] || [ -L "$PROMPT_FILE" ]; then
+                    reject_request_now "$id" "$action" stale_prompt 'No active prompt.' '{}'
+                else
+                    _pa_cur_id=$("$JQ" -r 'if type == "object" and (.id | type) == "string" then .id else "" end' "$PROMPT_FILE" 2>/dev/null || printf '')
+                    _pa_cur_type=$("$JQ" -r 'if type == "object" and (.type | type) == "string" then .type else "" end' "$PROMPT_FILE" 2>/dev/null || printf '')
+                    if [ "$_pa_cur_id" != "$_pa_pid" ]; then
+                        reject_request_now "$id" "$action" stale_prompt 'Prompt is no longer active.' '{}'
+                    elif [ "$_pa_cancelled" = false ] && [ "$_pa_cur_type" = confirm ] && [ "$_pa_val" != yes ] && [ "$_pa_val" != no ]; then
+                        reject_request_now "$id" "$action" invalid_input 'Invalid confirm response value (expected yes or no).' '{}'
+                    elif [ "$_pa_cancelled" = false ] && [ "$_pa_cur_type" = choose ] && ! "$JQ" -e --arg v "$_pa_val" '(.options | type) == "array" and (.options | index($v) != null)' "$PROMPT_FILE" >/dev/null 2>&1; then
+                        reject_request_now "$id" "$action" invalid_input 'Selected option is not valid for this prompt.' '{}'
+                    elif [ -L "$PROMPT_RESPONSE_FILE" ]; then
+                        reject_request_now "$id" "$action" invalid_input 'Unsafe prompt response symlink.' '{}'
+                    elif "$JQ" -cn --arg id "$_pa_pid" --arg value "$_pa_val" --argjson cancelled "$_pa_cancelled" \
+                        '{id:$id,value:$value,cancelled:$cancelled}' > "$PROMPT_RESPONSE_FILE.$$" 2>/dev/null &&
+                        chmod 644 "$PROMPT_RESPONSE_FILE.$$" 2>/dev/null &&
+                        mv -f "$PROMPT_RESPONSE_FILE.$$" "$PROMPT_RESPONSE_FILE" 2>/dev/null; then
+                        rm -f "$PROMPT_FILE" 2>/dev/null || :
+                        set_result_simple "$id" true 'ok' '' '{}'
+                        last_id=$id; last_action=$action; last_ok=true; last_err=''
+                        [ -z "$worker_pid" ] && last_status='Ready.'
+                        publish_state "$last_status" "$last_id" "$last_action" "$last_ok" "$last_err"
+                    else
+                        rm -f "$PROMPT_RESPONSE_FILE.$$" 2>/dev/null || :
+                        reject_request_now "$id" "$action" error 'Failed to write prompt response.' '{}'
+                    fi
+                fi
                 rm -f "$request"
                 _did_work=true ;;
 

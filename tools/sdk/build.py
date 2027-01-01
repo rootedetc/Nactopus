@@ -19,8 +19,10 @@ from .archive import (
 from .errors import BuildError, ManifestError
 from .manifest import (
     HOOKS,
-    validate_manifest,
+    apply_repo_defaults,
     compile_yaml_manifest,
+    validate_manifest,
+    validate_repo_defaults,
 )
 from .yaml_parser import load_yaml
 
@@ -192,7 +194,29 @@ def _check_hook_syntax(pkg_dir, hook):
     return path
 
 
-def _collect_yaml_source(pkg_dir):
+def _find_repo_defaults(pkg_dir):
+    """Load optional repo.yml from pkg_dir's parent (or grandparent under packages/)."""
+    candidates = [pkg_dir.parent / "repo.yml"]
+    if pkg_dir.parent.name == "packages":
+        candidates.append(pkg_dir.parent.parent / "repo.yml")
+    for candidate in candidates:
+        info = _lstat_or_none(candidate)
+        if info is None:
+            continue
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            raise BuildError(
+                "repo.yml must be a regular file", file=str(candidate), field="repo.yml"
+            )
+        if info.st_nlink > 1:
+            raise BuildError(
+                "repo.yml must not be a hardlink", file=str(candidate), field="repo.yml"
+            )
+        data = load_yaml(candidate)
+        return validate_repo_defaults(data, source=str(candidate))
+    return None
+
+
+def _collect_yaml_source(pkg_dir, *, repo_defaults=None):
     yaml_path = pkg_dir / "package.yml"
     if _lstat_or_none(yaml_path) is None:
         raise BuildError(
@@ -248,6 +272,9 @@ def _collect_yaml_source(pkg_dir):
         )
 
     yaml_data = load_yaml(yaml_path)
+    effective_defaults = repo_defaults if repo_defaults is not None else _find_repo_defaults(pkg_dir)
+    if effective_defaults:
+        yaml_data = apply_repo_defaults(yaml_data, effective_defaults)
     dirs, payload_files = _walk_payload(pkg_dir)
     manifest = compile_yaml_manifest(
         yaml_data,
@@ -451,7 +478,7 @@ def resolve_package_root(path):
     return p
 
 
-def compile_package(package_dir):
+def compile_package(package_dir, *, repo_defaults=None):
     """Validate and compile a YAML or legacy JSON package without executing it."""
     pkg_dir = resolve_package_root(package_dir)
     has_yaml = _lstat_or_none(pkg_dir / "package.yml") is not None
@@ -462,7 +489,7 @@ def compile_package(package_dir):
             file=str(pkg_dir), field="manifest",
         )
     if has_yaml:
-        return _collect_yaml_source(pkg_dir)
+        return _collect_yaml_source(pkg_dir, repo_defaults=repo_defaults)
     if has_json:
         return _collect_legacy_source(pkg_dir)
     raise BuildError(
@@ -471,8 +498,8 @@ def compile_package(package_dir):
     )
 
 
-def validate_package(package_dir):
-    return compile_package(package_dir)
+def validate_package(package_dir, *, repo_defaults=None):
+    return compile_package(package_dir, repo_defaults=repo_defaults)
 
 
 def _write_text_atomic(path, data):

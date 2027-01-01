@@ -1,15 +1,17 @@
 # Sample Nactopus publisher caller workflow.
 # Copy to .github/workflows/publish.yml in your package repository and replace:
-#   * the Nactopus action commit SHA below with the full 40-hex commit SHA you reviewed
+#   * the Nactopus action commit SHA below if you want a different reviewed commit
 #   * the packages JSON array with your complete package source snapshot
-#   * initial_release: 'true' only for the very first catalog release
-#   * draft_only: 'true' with dry_run: 'false' to upload and verify a retained
+#   * for the very first catalog release, trigger workflow_dispatch on the tag
+#     with initial_release: true (first with dry_run: true, then dry_run: false
+#     and optionally draft_only: true)
+#   * draft_only: true with dry_run: false uploads and verifies a retained
 #     draft without publishing or changing latest (conflicts with
 #     release_published and dry_run)
 #
 # Secrets (optional signing):
-#   * GH_TOKEN is the job-scoped GITHUB_TOKEN; only the protected `release` job
-#     receives write permission.
+#   * GH_TOKEN is the job-scoped GITHUB_TOKEN; only the protected `release` jobs
+#     receive write permission.
 #   * NACTOPUS_SIGNING_KEY_PEM is optional. No signing key is required by
 #     default: when the secret is unset/empty the publisher emits unsigned
 #     assets plus SHA256SUMS. If configured it must be an RSA-3072 private key
@@ -29,13 +31,21 @@ on:
         description: Build and verify locally without touching GitHub
         type: boolean
         default: true
+      initial_release:
+        description: Allow first publication when no prior published catalog exists
+        type: boolean
+        default: false
+      draft_only:
+        description: Upload and verify a retained draft without publishing or changing latest (requires dry_run false)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   dry-run:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -50,12 +60,14 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")"
       - name: Publisher dry run (unsigned unless a key is explicitly provided, no secrets)
-        uses: rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567
+        uses: rootedetc/Nactopus@5a57b158ee49e41428a664d3ae3363ae1f981962
         with:
           packages: '["packages/base", "packages/hello"]'
           tag: ${{ github.ref_name }}
           changelog: CHANGELOG.md
           dry_run: 'true'
+          initial_release: ${{ inputs.initial_release }}
+          draft_only: 'false'
 
   publish:
     if: github.event_name == 'push'
@@ -81,7 +93,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")"
       - name: Publish Nactopus release
         id: publish
-        uses: rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567
+        uses: rootedetc/Nactopus@5a57b158ee49e41428a664d3ae3363ae1f981962
         with:
           packages: '["packages/base", "packages/hello"]'
           tag: ${{ github.ref_name }}
@@ -90,6 +102,48 @@ jobs:
           initial_release: 'false'
           release_published: 'false'
           draft_only: 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Empty when the secret is not configured, which selects unsigned mode.
+          NACTOPUS_SIGNING_KEY_PEM: ${{ secrets.NACTOPUS_SIGNING_KEY_PEM }}
+      - name: Show publisher outputs
+        run: |
+          printf 'release_url=%s\n' '${{ steps.publish.outputs.release_url }}'
+          printf 'catalog_path=%s\n' '${{ steps.publish.outputs.catalog_path }}'
+          printf 'assets_dir=%s\n' '${{ steps.publish.outputs.assets_dir }}'
+
+  publish-dispatch:
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    # Used for first-release bootstrap (initial_release: true) or manual
+    # draft verification (draft_only: true) from a tagged commit.
+    environment: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nactopus-publish-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the exact tagged commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Verify tag checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")"
+      - name: Publish Nactopus release
+        id: publish
+        uses: rootedetc/Nactopus@5a57b158ee49e41428a664d3ae3363ae1f981962
+        with:
+          packages: '["packages/base", "packages/hello"]'
+          tag: ${{ github.ref_name }}
+          changelog: CHANGELOG.md
+          dry_run: 'false'
+          initial_release: ${{ inputs.initial_release }}
+          release_published: 'false'
+          draft_only: ${{ inputs.draft_only }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Empty when the secret is not configured, which selects unsigned mode.

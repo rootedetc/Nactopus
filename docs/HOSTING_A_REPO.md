@@ -7,8 +7,8 @@ Anyone can publish packages for Nactopus on GitHub or any HTTPS host without cha
 ## Quickstart (3 steps)
 
 1. Copy the [sample workflow](../tools/publisher/publish.yml) into `.github/workflows/publish.yml` in your package repository.
-2. Replace the placeholder commit with `e4d2cd2e9d907ee0ad2057b3f150a0920a60deb2`, set `packages`, and add matching `## vX.Y.Z` and `### ID X.Y.Z` headings to `CHANGELOG.md`.
-3. Push tag `vX.Y.Z` (use `initial_release: 'true'` for the first release and `dry_run: 'true'` for your first check; set `dry_run: 'false'` when ready to publish).
+2. Keep the pinned commit `5a57b158ee49e41428a664d3ae3363ae1f981962` (or replace it with another reviewed 40-hex commit SHA), set `packages`, and add matching `## vX.Y.Z` and `### ID X.Y.Z` headings to `CHANGELOG.md`.
+3. Push tag `vX.Y.Z`. For the **very first release**, run **workflow_dispatch** on tag `vX.Y.Z` with `initial_release: true` (first with `dry_run: true`, then `dry_run: false`, and optionally `draft_only: true` to inspect the draft first).
 
 See the [publisher workflow guide](../tools/publisher/README.md) for protected `release` environment setup (`contents: write`, `GH_TOKEN`, and optional `NACTOPUS_SIGNING_KEY_PEM`).
 
@@ -44,7 +44,7 @@ Read `GH_TOKEN` and `NACTOPUS_SIGNING_KEY_PEM` only from the protected job envir
   - Match `## vX.Y.Z` and `### ID X.Y.Z` headings in `CHANGELOG.md`; reject contradictory metadata, version regressions, and changed archive bytes at an existing ID/version.
 - **Deterministic build & catalog:**
   - Build twice and compare bytes (`dist/ID-VERSION.tar.gz`, `dist/ID-VERSION.json`).
-  - Emit `nactopus.json` (`schema_version: 1`, `repo`, sorted `packages` with `payload_sha256`, `sha256`, `url`, `example: false`) and `SHA256SUMS` covering every other asset.
+  - Emit `nactopus.json` (`schema_version: 1`, `repo`, sorted `packages` with `payload_sha256`, `sha256`, `url`, `example: false`, plus auto-emitted `download_bytes`, `archive_bytes`, `installed_bytes`, and `file_count`) and `SHA256SUMS` covering every other asset.
   - Keep manager `nactopus-release.json` separate.
 - **Optional RSA-3072 signing:**
   - Leave `NACTOPUS_SIGNING_KEY_PEM` empty for unsigned output (omits `nactopus.json.sig` and `publisher.pub`).

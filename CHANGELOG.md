@@ -2,6 +2,20 @@
 
 All notable changes to Nactopus are documented in this file.
 
+## [0.1.1] - 2027-01-02
+
+### Added
+- **Native popup prompts for scripts & apps:** New `daemon/nactopus-prompt.sh` (`confirm`, `choose`, `notice` with non-interactive fallback) wired through `nactopusd.sh` `prompt_answer` IPC and a new `QtQuick 2.0` `ui/components/PromptDialog.qml` modal.
+- **Declarative package metadata & shared repo defaults:** Optional `hook_timeout_seconds` (`10..300`), `prompts`, and `resources` metadata in `tools/publish.py` and `tools/sdk/`, auto-emitted catalog size fields (`download_bytes`, `archive_bytes`, `installed_bytes`, `file_count`), and optional `repo.yml` shared defaults for multi-package repos.
+- **Runtime regression CI & release automation:** New `.github/workflows/runtime-tests.yml` (daemon, resolver, IPC, sources, UI, SDK, publisher, and placeholder-SHA guard); `.github/workflows/desktop.yml` now builds and attaches desktop installers plus signed manager update assets on every `v*` release and warns on unset `release-policy.json` thresholds.
+- **Community source metadata:** `featured` and `bundled` optional booleans pass through daemon and UI cleanly without granting `official` privileges.
+
+### Fixed
+- **Heartbeat-aware transaction progress:** Replaced the fixed 150s UI request timeout in `ui/NactopusApp.qml` with heartbeat-based tracking (`active_job.step_index`, `step_total`, `elapsed_s`), plus per-package `hook_timeout_seconds` and peak-RAM preflight for incoming archives in `daemon/nactopus-pkg.sh`.
+- **Publisher template & first-release bootstrap:** Replaced placeholder commit SHAs in `tools/publisher/publish.yml` and `tools/init_repo.py`, wired `workflow_dispatch` inputs (`dry_run`, `initial_release`, `draft_only`), and clarified missing vs. inaccessible vs. invalid prior-catalog errors.
+- **Dynamic version in desktop helper:** `desktop/helper/nactopus_helper.py` now reads `VERSION` dynamically instead of hardcoding `0.1.0`.
+- **Documentation & repo cleanup:** Added `docs/README.md` index, archived `docs/FIRST_RELEASE.md`, removed obsolete `RELEASE_EVIDENCE.md`, `MANAGER_RELEASE.md`, `desktop/README.md`, and 11 unused/duplicate screenshots, rendered the `ARCHITECTURE.md` diagram with Mermaid, updated `README.md` hero header + risk warning, and fixed doc/code drift.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added

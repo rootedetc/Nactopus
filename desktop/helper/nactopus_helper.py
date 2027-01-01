@@ -58,6 +58,17 @@ def _safe_message(exc: BaseException, fallback: str) -> str:
     return text or fallback
 
 
+def _read_repo_version(repo_root: Path) -> str:
+    version_path = repo_root / "VERSION"
+    if version_path.is_file():
+        version = version_path.read_text(encoding="utf-8", errors="replace").strip()
+        if VERSION_RE.match(version):
+            return version
+    if getattr(sys, "frozen", False):
+        return "0.1.0"
+    raise HelperError("release_version_missing", "Repository VERSION file is missing or invalid.")
+
+
 class Context:
     def __init__(self, repo_root: Path, policy_path: Path | None = None):
         self.repo_root = Path(repo_root).resolve()
@@ -105,8 +116,9 @@ class Context:
             raise HelperError("release_policy_invalid", f"Cannot read release policy: {_safe_message(exc, 'invalid JSON')}")
         if not isinstance(data, dict) or data.get("format") != "nactopus-installer-policy-v1":
             raise HelperError("release_policy_invalid", "Release policy has an unknown format.")
-        if data.get("expected_version") != "0.1.0" or data.get("expected_firmware") != SUPPORTED_FIRMWARE:
-            raise HelperError("release_policy_invalid", "Release policy does not target manager 0.1.0 / firmware 44.07.33.32.")
+        expected_version = _read_repo_version(self.repo_root)
+        if data.get("expected_version") != expected_version or data.get("expected_firmware") != SUPPORTED_FIRMWARE:
+            raise HelperError("release_policy_invalid", f"Release policy does not target manager {expected_version} / firmware {SUPPORTED_FIRMWARE}.")
         if data.get("stock_md5") != self.deploy.STOCK_MD5:
             raise HelperError("release_policy_invalid", "Release policy stock guard does not match the supported stock page guard.")
         return data
@@ -1656,7 +1668,7 @@ def dispatch(ctx: Context, payload: dict) -> dict:
     if not isinstance(op, str):
         raise HelperError("invalid_argument", "Missing helper operation.")
     if op == "ping":
-        return {"protocol": PROTOCOL_VERSION, "version": "0.1.0"}
+        return {"protocol": PROTOCOL_VERSION, "version": _read_repo_version(ctx.repo_root)}
     if op == "verify_release":
         return op_verify_release(ctx, payload)
     if op == "prepare_bundle":

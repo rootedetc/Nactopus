@@ -315,7 +315,7 @@ copy_system() {
 copy_daemon() {
     mkdir -p "$1" || return 1
     cp "$PKG/daemon/nactopusd.sh" "$PKG/daemon/nactopus-pkg.sh" "$1/" || return 1
-    for _f in sources.sh resolve.jq; do
+    for _f in nactopus-prompt.sh sources.sh resolve.jq; do
         if [ -f "$PKG/daemon/$_f" ]; then
             cp "$PKG/daemon/$_f" "$1/$_f" || return 1
         fi

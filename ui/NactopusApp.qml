@@ -22,6 +22,13 @@ Item {
     property bool searchSheetOpen: false
     property bool compatibleOnly: false
     property bool localPromptDismissed: false
+    property var dismissedPromptIds: ({})
+    property double pendingStartedAt: 0
+    property double pendingLastProgressAt: 0
+    property double lastProgressElapsed: -1
+    property int lastProgressStep: -1
+    readonly property int execIdleTimeoutMs: 150000
+    readonly property int execMaxTimeoutMs: 600000
     property string pendingQuickId: ""
     property int quickSeq: 0
     property var requestedIcons: ({})
@@ -82,6 +89,7 @@ Item {
         last_status: "",
         last_request: { id: "", action: "", ok: true, error: "" },
         last_result: null,
+        prompt: null,
         reboot_required: false,
         pending_reboot: false
     })
@@ -129,6 +137,15 @@ Item {
         return false
     }
     readonly property bool promptShouldOpen: !!(stateData && stateData.update_prompt && stateData.update_prompt.pending && !stateData.update_prompt.dismissed && !localPromptDismissed && app.modalCount === 0)
+    readonly property var activePromptData: {
+        var p = stateData ? stateData.prompt : null
+        if (!p || typeof p !== "object") return null
+        var pid = typeof p.id === "string" ? p.id.replace(/^\s+|\s+$/g, "") : ""
+        if (pid === "") return null
+        if (app.dismissedPromptIds && app.dismissedPromptIds[pid] === true) return null
+        return p
+    }
+    readonly property bool promptDialogOpen: app.activePromptData !== null
 
     function installedIdList() {
         var ids = []
@@ -256,6 +273,79 @@ Item {
         return target !== "" ? ("Working on " + target) : "Working..."
     }
 
+    function activeProgressText() {
+        var job = app.activeJobInfo
+        if (!job) return ""
+        var prog = (app.stateData && app.stateData.progress && typeof app.stateData.progress === "object")
+            ? app.stateData.progress : null
+        var parts = [app.jobActionLabel(job)]
+        var pct = typeof job.percent === "number" ? job.percent : ((prog && typeof prog.percent === "number") ? prog.percent : 0)
+        parts.push(String(pct) + "%")
+        var stepIdx = (typeof job.step_index === "number") ? job.step_index
+            : ((prog && typeof prog.step_index === "number") ? prog.step_index : -1)
+        var stepTotal = (typeof job.step_total === "number") ? job.step_total
+            : ((prog && typeof prog.step_total === "number") ? prog.step_total : -1)
+        if (stepIdx > 0 && stepTotal > 0)
+            parts.push("Step " + String(stepIdx) + "/" + String(stepTotal))
+        var phaseText = job.detail || job.phase || (prog ? (prog.detail || prog.phase || "") : "")
+        if (phaseText) parts.push(String(phaseText))
+        return parts.join("  ")
+    }
+
+    function markPromptDismissed(promptId) {
+        var pid = String(promptId === null || promptId === undefined ? "" : promptId).replace(/^\s+|\s+$/g, "")
+        if (pid === "") return ""
+        var next = {}
+        if (app.dismissedPromptIds && typeof app.dismissedPromptIds === "object") {
+            for (var k in app.dismissedPromptIds) {
+                if (Object.prototype.hasOwnProperty.call(app.dismissedPromptIds, k))
+                    next[k] = app.dismissedPromptIds[k]
+            }
+        }
+        next[pid] = true
+        app.dismissedPromptIds = next
+        return pid
+    }
+
+    function answerPrompt(promptId, value) {
+        var pid = app.markPromptDismissed(promptId)
+        if (pid === "") return false
+        return app.sendQuickAction("prompt_answer", {
+            prompt_id: pid,
+            value: value === null || value === undefined ? "" : String(value),
+            cancelled: false
+        })
+    }
+
+    function dismissPrompt(promptId) {
+        var pid = app.markPromptDismissed(promptId)
+        if (pid === "") return false
+        return app.sendQuickAction("prompt_answer", {
+            prompt_id: pid,
+            value: "",
+            cancelled: true
+        })
+    }
+
+    function handleExecTimeout() {
+        if (!app.pendingRequestId) return
+        var now = Date.now()
+        var idleCap = app.execIdleTimeoutMs > 0 ? app.execIdleTimeoutMs : 150000
+        var maxCap = app.execMaxTimeoutMs > 0 ? app.execMaxTimeoutMs : 600000
+        var totalElapsed = app.pendingStartedAt > 0 ? (now - app.pendingStartedAt) : 0
+        var idleElapsed = app.pendingLastProgressAt > 0 ? (now - app.pendingLastProgressAt) : totalElapsed
+        if (totalElapsed >= maxCap) {
+            app.failPending("Request exceeded maximum runtime of " + String(Math.round(maxCap / 1000)) + "s. Check status before retrying.")
+            return
+        }
+        var daemonBusyNow = !!(app.stateData && (app.stateData.busy || app.stateData.busy_pkg))
+        if (daemonBusyNow && idleElapsed < idleCap && totalElapsed < maxCap) {
+            execTimeout.restart()
+            return
+        }
+        app.failPending("Request did not report progress within " + String(Math.round(idleCap / 1000)) + "s. Check status before retrying.")
+    }
+
     // ==================== FILE IPC (/tmp/nactopus) ====================
     function findInstalledById(pkgId, sourceId) {
         for (var i = 0; i < installedList.length; i++) {
@@ -312,6 +402,10 @@ Item {
         app.pendingValues = null
         app.pendingIncludeSelf = false
         app.pendingAcked = false
+        app.pendingStartedAt = 0
+        app.pendingLastProgressAt = 0
+        app.lastProgressElapsed = -1
+        app.lastProgressStep = -1
         app.busyGlobal = !!(app.stateData && (app.stateData.busy || app.stateData.busy_pkg))
     }
 
@@ -598,6 +692,10 @@ Item {
     }
 
     function handleBack() {
+        if (app.promptDialogOpen && app.activePromptData && app.activePromptData.id) {
+            app.dismissPrompt(app.activePromptData.id)
+            return
+        }
         var top = app.topModal()
         if (top === "detail") app.closeDetail()
         else if (top === "search") app.closeSearch()
@@ -776,13 +874,20 @@ Item {
         return ""
     }
 
+    function isFeaturedCommunitySource(row) {
+        return !!(row && typeof row === "object" && row.official !== true &&
+                  (row.featured === true || row.bundled === true))
+    }
+
     function sourceBadgeLabel(row, list) {
         var kind = app.sourceBadgeKind(row, list)
+        var featured = !!(row && row.official !== true && row.featured === true)
         if (kind === "official") return app.sourceVerified(row) ? "VERIFIED OFFICIAL" : "OFFICIAL"
-        if (kind === "community") return "VERIFIED COMMUNITY"
+        if (kind === "community") return featured ? "FEATURED COMMUNITY" : "VERIFIED COMMUNITY"
         if (app.isTrustedOfficialRow(row, list)) return "OFFICIAL · BROWSE-ONLY"
-        if (app.sourceTrustedUnsigned(row) || app.sourceInstallAllowed(row)) return "UNSIGNED"
-        return "COMMUNITY · BROWSE-ONLY"
+        if (app.sourceTrustedUnsigned(row) || app.sourceInstallAllowed(row))
+            return featured ? "FEATURED · UNSIGNED" : "UNSIGNED"
+        return featured ? "FEATURED · BROWSE-ONLY" : "COMMUNITY · BROWSE-ONLY"
     }
 
     function sourceIsFailed(row) {
@@ -886,7 +991,8 @@ Item {
         var verified = app.sourceVerified(repo)
         var allowed = app.sourceInstallAllowed(repo)
         if (official) parts.push("Official")
-        else if (repo.official === false || verified) parts.push("Community")
+        else if (repo.official === false || verified || app.isFeaturedCommunitySource(repo))
+            parts.push(repo.featured === true ? "Featured community" : "Community")
         if (!allowed) parts.push("Browse-only")
         else if (!verified && !official) parts.push("Unsigned")
         var st = app.sourceRowStatusText(repo)
@@ -1290,10 +1396,12 @@ Item {
     function acceptState(parsed) {
         app.pollFailures = 0
         var now = Date.now()
+        var heartbeatAdvanced = false
         if (typeof parsed.heartbeat_ts === "number" && parsed.heartbeat_ts > 0 &&
                 parsed.heartbeat_ts !== app.lastHeartbeat) {
             app.lastHeartbeat = parsed.heartbeat_ts
             app.lastHeartbeatAt = now
+            heartbeatAdvanced = true
         }
         app.daemonOnline = !!(parsed.daemon_alive && (app.lastHeartbeat <= 0 ||
                                (now >= app.lastHeartbeatAt && now - app.lastHeartbeatAt < 25000)))
@@ -1322,8 +1430,32 @@ Item {
                 lastResId === app.pendingRequestId
             if (acked && !app.pendingAcked) {
                 app.pendingAcked = true
+                if (!app.pendingStartedAt) app.pendingStartedAt = now
+                app.pendingLastProgressAt = now
                 ackTimeout.stop()
                 execTimeout.restart()
+            } else if (app.pendingAcked) {
+                var prog = (parsed.active_job && typeof parsed.active_job === "object") ? parsed.active_job
+                    : ((parsed.progress && typeof parsed.progress === "object") ? parsed.progress : null)
+                var progElapsed = (prog && typeof prog.elapsed_s === "number") ? prog.elapsed_s : -1
+                var progStep = (prog && typeof prog.step_index === "number") ? prog.step_index : -1
+                var progressAdvanced = false
+                var prevElapsed = (typeof app.lastProgressElapsed === "number") ? app.lastProgressElapsed : -1
+                var prevStep = (typeof app.lastProgressStep === "number") ? app.lastProgressStep : -1
+                if (progElapsed >= 0 && progElapsed > prevElapsed) {
+                    app.lastProgressElapsed = progElapsed
+                    progressAdvanced = true
+                }
+                if (progStep >= 0 && progStep > prevStep) {
+                    app.lastProgressStep = progStep
+                    progressAdvanced = true
+                }
+                var maxCap = app.execMaxTimeoutMs > 0 ? app.execMaxTimeoutMs : 600000
+                var startedAt = app.pendingStartedAt > 0 ? app.pendingStartedAt : now
+                if (now - startedAt < maxCap && (progressAdvanced || (daemonBusy && heartbeatAdvanced))) {
+                    app.pendingLastProgressAt = now
+                    execTimeout.restart()
+                }
             }
             var pendingResult = app.pendingResultFor(parsed, app.pendingRequestId)
             if (daemonBusy || !pendingResult || pendingResult.id !== app.pendingRequestId) return
@@ -1534,6 +1666,10 @@ Item {
         app.pendingAction = action
         app.pendingSettingsRev = action === "set_config" ? settingsRev : -1
         app.pendingAcked = false
+        app.pendingStartedAt = Date.now()
+        app.pendingLastProgressAt = app.pendingStartedAt
+        app.lastProgressElapsed = -1
+        app.lastProgressStep = -1
         app.busyGlobal = true
         ackTimeout.restart()
         var r = new XMLHttpRequest()
@@ -1575,8 +1711,8 @@ Item {
     }
     Timer {
         id: execTimeout
-        interval: 150000
-        onTriggered: app.failPending("Request did not complete within 150s. Check status before retrying.")
+        interval: app.execIdleTimeoutMs
+        onTriggered: app.handleExecTimeout()
     }
 
     Rectangle { anchors.fill: parent; color: Theme.ambiance(Style, "global_content_background_color", "#000000") }
@@ -1662,8 +1798,7 @@ Item {
             anchors { left: parent.left; leftMargin: 24 * u; right: clearButton.left; verticalCenter: parent.verticalCenter }
             color: app.lastError || !app.daemonOnline || app.pendingReboot ? Theme.ambiance(Style, "color_orange", "#F59E0B") : Theme.ambiance(Style, "color_info", "#A8B5C2")
             text: app.lastError || (!app.daemonOnline ? "Waiting for Nactopus daemon" :
-                  (app.activeJobInfo ? app.jobActionLabel(app.activeJobInfo) + "  " + (app.activeJobInfo.percent || 0) + "%  " +
-                   (app.activeJobInfo.detail || app.activeJobInfo.phase || "") : "") +
+                  (app.activeJobInfo ? app.activeProgressText() : "") +
                   (app.queueList.length ? "  ·  Queued " + app.queueList.length : "") +
                   (app.pendingReboot ? ((app.activeJobInfo || app.queueList.length) ? "  ·  " : "") +
                    "REBOOT REQUIRED — Restart the head unit to finish pending changes." : ""))
@@ -2090,5 +2225,16 @@ Item {
         visible: app.sourceSyncOpen
         sources: app.displaySources
         onCloseRequested: app.closeSourceSync()
+    }
+
+    // Interactive prompt modal driven by snapshot.prompt during hooks/apps.
+    PromptDialog {
+        id: promptDialog
+        anchors.fill: parent
+        visible: app.promptDialogOpen
+        promptData: app.activePromptData
+        u: app.u
+        onAnswered: app.answerPrompt(promptId, value)
+        onDismissed: app.dismissPrompt(promptId)
     }
 }

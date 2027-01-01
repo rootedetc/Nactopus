@@ -860,6 +860,8 @@ ensure_sources_file() {
                 (.url | type == "string" and length > 0) and
                 (.name | type == "string" and length > 0) and
                 ((has("verified") | not) or (.verified | type == "boolean")) and
+                ((has("featured") | not) or (.featured | type == "boolean")) and
+                ((has("bundled") | not) or (.bundled | type == "boolean")) and
                 ((has("trusted_unsigned") | not) or (.trusted_unsigned | type == "boolean")) and
                 ((has("trusted_unsigned_url") | not) or
                     (.trusted_unsigned_url | type == "string")) and
@@ -2801,6 +2803,8 @@ source_rows() {
         fi
         local_enabled=$(printf '%s' "$_sr_src" | "$JQ" -r 'if .enabled == true then "true" else "false" end')
         local_official=$(printf '%s' "$_sr_src" | "$JQ" -r 'if .official == true then "true" else "false" end')
+        local_featured=$(printf '%s' "$_sr_src" | "$JQ" -r 'if .featured == true then "true" else "false" end')
+        local_bundled=$(printf '%s' "$_sr_src" | "$JQ" -r 'if .bundled == true then "true" else "false" end')
         local_name=$(printf '%s' "$_sr_src" | "$JQ" -r '.name // ""')
         local_url=$(printf '%s' "$_sr_src" | "$JQ" -r '.url // ""')
         local_kind=$(printf '%s' "$_sr_src" | "$JQ" -r '.kind // "catalog"')
@@ -2924,6 +2928,8 @@ source_rows() {
             --arg name "$local_name" \
             --arg url "$local_url" \
             --argjson official "$local_official" \
+            --argjson featured "$local_featured" \
+            --argjson bundled "$local_bundled" \
             --argjson enabled "$local_enabled" \
             --argjson removable "$local_removable" \
             --arg kind "$local_kind" \
@@ -2947,7 +2953,7 @@ source_rows() {
             --arg signature_status "$_sr_sig_status" \
             --argjson trusted_unsigned "$_sr_trusted_unsigned" \
             --argjson install_allowed "$_sr_install_allowed" '
-            {id:$id,name:$name,url:$url,official:$official,enabled:$enabled,
+            {id:$id,name:$name,url:$url,official:$official,featured:$featured,bundled:$bundled,enabled:$enabled,
              removable:$removable,kind:$kind,
              verified:$verified,stale:$stale,status:$status,error:$error,
              error_code:$error_code,http_status:$http_status,

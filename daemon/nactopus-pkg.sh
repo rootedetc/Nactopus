@@ -171,7 +171,21 @@ MEDIA_MAX_FILES=8
 write_progress() {
     [ -n "${NACTOPUS_JOB_ID:-}" ] || return 0
     _wp_phase=$1 _wp_pct=$2 _wp_detail=$3
+    _wp_idx=${4:-${NACTOPUS_STEP_INDEX:-0}}
+    _wp_total=${5:-${NACTOPUS_STEP_TOTAL:-0}}
     case $_wp_pct in ''|*[!0-9]*) _wp_pct=0 ;; esac
+    case $_wp_idx in ''|*[!0-9]*) _wp_idx=0 ;; esac
+    case $_wp_total in ''|*[!0-9]*) _wp_total=0 ;; esac
+    _wp_elapsed=0
+    case ${NACTOPUS_JOB_START_TS:-} in
+        ''|*[!0-9]*) _wp_elapsed=0 ;;
+        *)
+            _wp_now=$(date +%s 2>/dev/null || printf '0')
+            case $_wp_now in ''|*[!0-9]*) _wp_now=0 ;; esac
+            _wp_elapsed=$((_wp_now - NACTOPUS_JOB_START_TS))
+            [ "$_wp_elapsed" -ge 0 ] 2>/dev/null || _wp_elapsed=0
+            ;;
+    esac
     "$JQ" -cn \
         --arg id "${NACTOPUS_JOB_ID:-}" \
         --arg action "${NACTOPUS_JOB_ACTION:-}" \
@@ -180,7 +194,10 @@ write_progress() {
         --arg phase "$_wp_phase" \
         --argjson pct "$_wp_pct" \
         --arg detail "$_wp_detail" \
-        '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:$phase,percent:$pct,detail:$detail}' \
+        --argjson step_index "$_wp_idx" \
+        --argjson step_total "$_wp_total" \
+        --argjson elapsed_s "$_wp_elapsed" \
+        '{id:$id,action:$action,package:$pkg,source_id:$sid,phase:$phase,percent:$pct,detail:$detail,step_index:$step_index,step_total:$step_total,elapsed_s:$elapsed_s}' \
         > "$PROGRESS_FILE.$$" 2>/dev/null &&
         chmod 644 "$PROGRESS_FILE.$$" 2>/dev/null &&
         mv -f "$PROGRESS_FILE.$$" "$PROGRESS_FILE" 2>/dev/null || rm -f "$PROGRESS_FILE.$$"
@@ -470,7 +487,9 @@ directory_ok() {
                 (.description | type == "string" and length > 0 and length <= 240) and
                 (.url | valid_https) and
                 ((has("homepage") | not) or (.homepage | valid_https)) and
-                ((has("tags") | not) or (.tags | valid_tags))) and
+                ((has("tags") | not) or (.tags | valid_tags)) and
+                ((has("featured") | not) or (.featured | type == "boolean")) and
+                ((has("bundled") | not) or (.bundled | type == "boolean"))) and
             ([.sources[].id] | length == (unique | length)) and
             ([.sources[].url] | length == (unique | length)))
     ' "$1" >/dev/null 2>&1
@@ -503,7 +522,9 @@ fetch_directory() {
             fetched_at: $fetched_at,
             sources: [.sources[] | {id, name, author, description, url}
                 + (if has("homepage") then {homepage: .homepage} else {} end)
-                + (if has("tags") then {tags: .tags} else {} end)]
+                + (if has("tags") then {tags: .tags} else {} end)
+                + (if has("featured") then {featured: .featured} else {} end)
+                + (if has("bundled") then {bundled: .bundled} else {} end)]
         }
     ' "$_fd_tmp" > "$_fd_norm" 2>/dev/null; then
         rm -f "$_fd_tmp" "$_fd_norm"
@@ -593,6 +614,8 @@ ensure_sources_file() {
             (.official == ((.id=="official") or (.id=="nactopus"))) and (.enabled|type=="boolean") and
             (.url|type=="string") and (.name|type=="string") and
             ((has("removable")|not) or (.removable|type=="boolean")) and
+            ((has("featured")|not) or (.featured|type=="boolean")) and
+            ((has("bundled")|not) or (.bundled|type=="boolean")) and
             ((has("kind")|not) or (.kind|type=="string"))) and
         ([.sources[].id]|length==(unique|length)))' "$SOURCES_FILE" >/dev/null || fail 'Invalid sources file.'
 }
@@ -764,8 +787,8 @@ source_rows() {
     ensure_sources_file
     _sr_rows=$RUN/source-rows.$$
     : > "$_sr_rows" || return 1
-    "$JQ" -r '.sources[] | [.id, .name, .url, (if .official then "1" else "0" end), (if .enabled then "1" else "0" end)] | @tsv' "$SOURCES_FILE" > "$RUN/source-list.$$" || return 1
-    while IFS='	' read -r _sid _sname _surl _sofficial _senabled; do
+    "$JQ" -r '.sources[] | [.id, .name, .url, (if .official then "1" else "0" end), (if .enabled then "1" else "0" end), (if .featured == true then "1" else "0" end), (if .bundled == true then "1" else "0" end)] | @tsv' "$SOURCES_FILE" > "$RUN/source-list.$$" || return 1
+    while IFS='	' read -r _sid _sname _surl _sofficial _senabled _sfeatured _sbundled; do
         [ -n "$_sid" ] || continue
         _sel=disabled
         _sst='never' _serr='' _slast=0 _slsucc='' _slatt='' _scode='' _shttp='' _sverified=false _sfp=''
@@ -818,7 +841,7 @@ EOF
         _fp_json=null; [ -n "$_curfp" ] && _fp_json="\"$_curfp\""
         _browse=true; [ "$_ver" = true ] && _browse=false
         _install_allowed=$_ver
-        "$JQ" -cn --arg id "$_sid" --arg name "$_sname" --arg url "$_surl"             --argjson official "$([ "$_sofficial" = 1 ] && echo true || echo false)"             --argjson verified "$_ver" --argjson install_allowed "$_install_allowed" --argjson enabled "$([ "$_senabled" = 1 ] && echo true || echo false)"             --arg status "$_sel" --arg error "$_serr" --argjson last_sync "$_slast"             --argjson stale "$_stale" --argjson last_success "$_ls" --argjson last_attempt "$_lat"             --argjson error_code "$_code_json" --argjson http_status "$_http_json"             --argjson fingerprint "$_fp_json" --argjson browse_only "$_browse"             --arg description "$_sdesc" --argjson package_count "$_pcount"             '{id:$id,name:$name,url:$url,official:$official,verified:$verified,install_allowed:$install_allowed,enabled:$enabled,
+        "$JQ" -cn --arg id "$_sid" --arg name "$_sname" --arg url "$_surl"             --argjson official "$([ "$_sofficial" = 1 ] && echo true || echo false)"             --argjson featured "$([ "$_sfeatured" = 1 ] && echo true || echo false)"             --argjson bundled "$([ "$_sbundled" = 1 ] && echo true || echo false)"             --argjson verified "$_ver" --argjson install_allowed "$_install_allowed" --argjson enabled "$([ "$_senabled" = 1 ] && echo true || echo false)"             --arg status "$_sel" --arg error "$_serr" --argjson last_sync "$_slast"             --argjson stale "$_stale" --argjson last_success "$_ls" --argjson last_attempt "$_lat"             --argjson error_code "$_code_json" --argjson http_status "$_http_json"             --argjson fingerprint "$_fp_json" --argjson browse_only "$_browse"             --arg description "$_sdesc" --argjson package_count "$_pcount"             '{id:$id,name:$name,url:$url,official:$official,featured:$featured,bundled:$bundled,verified:$verified,install_allowed:$install_allowed,enabled:$enabled,
               status:$status,error:$error,last_sync:$last_sync,stale:$stale,
               last_success:$last_success,last_attempt:$last_attempt,
               error_code:$error_code,http_status:$http_status,
@@ -1001,21 +1024,48 @@ collect_pid_ppid() {
     ) > "$1"
 }
 
+clamp_hook_timeout() {
+    _cht_val=$1 _cht_fallback=${2:-60}
+    case $_cht_val in
+        ''|*[!0-9]*) _cht_val=$_cht_fallback ;;
+    esac
+    [ "$_cht_val" -ge 10 ] 2>/dev/null || _cht_val=10
+    [ "$_cht_val" -le 300 ] 2>/dev/null || _cht_val=300
+    printf '%s' "$_cht_val"
+}
+
 run_hook() {
     _p=$1 _id=$2 _hook=$3
     [ -f "$_p/$_hook" ] && [ ! -L "$_p/$_hook" ] || {
         printf 'Package missing hook: %s\n' "$_hook" >&2
         return 1
     }
-    _t=${NACTOPUS_HOOK_TIMEOUT:-60}
-    case $_t in
-        ''|*[!0-9]*|0) _t=60 ;;
-    esac
+    _t=$(clamp_hook_timeout "${NACTOPUS_HOOK_TIMEOUT:-60}" 60)
+    if [ -r "$_p/manifest.json" ] && [ ! -L "$_p/manifest.json" ]; then
+        _mt=$("$JQ" -r 'if has("hook_timeout_seconds") and (.hook_timeout_seconds | type) == "number" then (.hook_timeout_seconds | floor | tostring) else "" end' "$_p/manifest.json" 2>/dev/null || printf '')
+        case $_mt in
+            ''|*[!0-9]*) ;;
+            *) _t=$(clamp_hook_timeout "$_mt" "$_t") ;;
+        esac
+    fi
     _copy=$RUN/hook-config.$$
     cp "$ROOT/config/$_id.json" "$_copy" && chmod 444 "$_copy" || return 1
+    _fw_env=$(firmware)
+    _ni_env=${NACTOPUS_NONINTERACTIVE:-1}
     _session=''
     has_cmd setsid && _session=setsid
-    (cd "$_p" && export NACTOPUS_CONFIG="$_copy" && exec $_session sh "./$_hook") >&2 &
+    (
+        cd "$_p" &&
+        export NACTOPUS_CONFIG="$_copy" \
+            NACTOPUS_NONINTERACTIVE="$_ni_env" \
+            NACTOPUS_FIRMWARE="$_fw_env" \
+            NACTOPUS_NO_REBOOT=1 \
+            NACTOPUS_RUN="$RUN" \
+            NACTOPUS_ROOT="$ROOT" \
+            NACTOPUS_PKG_ID="$_id" &&
+        { [ -z "${NACTOPUS_ANSWERS+x}" ] || export NACTOPUS_ANSWERS; } &&
+        exec $_session sh "./$_hook"
+    ) >&2 &
     _pid=$!
     _elapsed=0
     while kill -0 "$_pid" 2>/dev/null; do
@@ -2767,6 +2817,38 @@ tx_fail_pre_mutation() { # code message data_json [workdir]
     return 1
 }
 
+tx_bytes_to_kb() {
+    _tbk_b=$1
+    case $_tbk_b in ''|*[!0-9]*) printf '0'; return 0 ;; esac
+    [ "$_tbk_b" -gt 0 ] 2>/dev/null || { printf '0'; return 0; }
+    printf '%s' "$(( (_tbk_b + 1023) / 1024 ))"
+}
+
+tx_manifest_extra_kb() { # json_file
+    _tme_file=$1
+    [ -r "$_tme_file" ] && [ ! -L "$_tme_file" ] || { printf '0'; return 0; }
+    _tme_bytes=$("$JQ" -r '
+        def posint: if type == "number" and . > 0 then floor else 0 end;
+        ((.archive_bytes // 0) | posint) +
+        ((.download_bytes // 0) | posint) +
+        (((.resources // {}) | if type == "object" then .temporary_bytes // 0 else 0 end) | posint)
+    ' "$_tme_file" 2>/dev/null || printf '0')
+    tx_bytes_to_kb "$_tme_bytes"
+}
+
+tx_catalog_extra_kb() { # catalog_file pkg_id source_id
+    _tce_file=$1 _tce_pkg=$2 _tce_sid=$3
+    [ -r "$_tce_file" ] && [ ! -L "$_tce_file" ] || { printf '0'; return 0; }
+    _tce_bytes=$("$JQ" -r --arg id "$_tce_pkg" --arg sid "$_tce_sid" '
+        def posint: if type == "number" and . > 0 then floor else 0 end;
+        (first((.catalog // .packages // [])[]? | select(.id == $id and (($sid == "") or (.source_id // $sid) == $sid))) // {}) |
+        ((.archive_bytes // 0) | posint) +
+        ((.download_bytes // 0) | posint) +
+        (((.resources // {}) | if type == "object" then .temporary_bytes // 0 else 0 end) | posint)
+    ' "$_tce_file" 2>/dev/null || printf '0')
+    tx_bytes_to_kb "$_tce_bytes"
+}
+
 tx_du_kb() {
     [ -e "$1" ] || { printf '0'; return 0; }
     _tdk=$(du -sk "$1" 2>/dev/null | awk '{print $1}') || _tdk=''
@@ -2865,12 +2947,25 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
     # Affected graph includes step packages and reverse dependents.
     tx_compute_affected "$_tae_work/steps.json" "$_tae_work/inst.json" "$_tae_work/affected.txt" || return 1
     _tae_affected_json=$("$JQ" -Rsc 'split("\n") | map(select(length > 0))' "$_tae_work/affected.txt")
+    # Extract step rows early so preflight accounts for incoming archive/download/temp bytes.
+    "$JQ" -r '.[] | [.action, .pkg, (.source_id // ""), (.from_version // ""), (.to_version // ""), (.reason // "")] | @tsv' "$_tae_work/steps.json" > "$_tae_work/steps.tsv" || return 1
+    _tae_step_total=$(wc -l < "$_tae_work/steps.tsv" 2>/dev/null | tr -d ' ')
+    case $_tae_step_total in ''|*[!0-9]*) _tae_step_total=0 ;; esac
     _tae_pre_need=0
+    _tae_incoming_kb=0
     for _tae_id in $(cat "$_tae_work/affected.txt" 2>/dev/null); do
         [ -n "$_tae_id" ] || continue
         _tae_pre_need=$((_tae_pre_need + $(tx_du_kb "$ROOT/packages/$_tae_id") + $(tx_du_kb "$ROOT/config/$_tae_id.json") + 64))
     done
-    _tae_pre_need=$((_tae_pre_need + $(tx_du_kb "$ROOT/state") + 256))
+    while IFS='	' read -r _tae_act _tae_id _tae_s _tae_from _tae_to _tae_reason; do
+        case $_tae_act in
+            install|update)
+                _tae_ekb=$(tx_catalog_extra_kb "$_tae_input" "$_tae_id" "$_tae_s")
+                _tae_incoming_kb=$((_tae_incoming_kb + _tae_ekb))
+                ;;
+        esac
+    done < "$_tae_work/steps.tsv"
+    _tae_pre_need=$((_tae_pre_need + _tae_incoming_kb + $(tx_du_kb "$ROOT/state") + 256))
     if ! _tae_space=$(tx_check_space run "$RUN" "$_tae_pre_need"); then
         tx_fail_pre_mutation insufficient_space "Insufficient space for staging and rollback snapshots." "$_tae_space" "$_tae_work" > "$_tae_out" || :
         return 1
@@ -2880,13 +2975,16 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
         return 1
     fi
     # Stage every install/update archive before any hook or marker mutation.
-    "$JQ" -r '.[] | [.action, .pkg, (.source_id // ""), (.from_version // ""), (.to_version // ""), (.reason // "")] | @tsv' "$_tae_work/steps.json" > "$_tae_work/steps.tsv" || return 1
     _tae_has_stage=false
+    _tae_step_idx=0
     while IFS='	' read -r _tae_act _tae_id _tae_s _tae_from _tae_to _tae_reason; do
         [ -n "$_tae_act" ] || continue
+        _tae_step_idx=$((_tae_step_idx + 1))
         case $_tae_act in
             install|update)
                 _tae_has_stage=true
+                NACTOPUS_STEP_INDEX=$_tae_step_idx NACTOPUS_STEP_TOTAL=$_tae_step_total \
+                    write_progress staging 20 "Staging $_tae_id ($_tae_step_idx/$_tae_step_total)..." "$_tae_step_idx" "$_tae_step_total"
                 # Verify source verification/state under the mutation lock.
                 ensure_sources_file >/dev/null 2>&1 || :
                 _tae_rows=$RUN/tx-apply-sources.$$
@@ -2898,7 +2996,8 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
                     return 1
                 fi
                 rm -f "$_tae_rows"
-                if ! tx_prepare_stage "$_tae_act" "$_tae_id" "$_tae_s" "$_tae_work"; then
+                if ! NACTOPUS_STEP_INDEX=$_tae_step_idx NACTOPUS_STEP_TOTAL=$_tae_step_total \
+                    tx_prepare_stage "$_tae_act" "$_tae_id" "$_tae_s" "$_tae_work"; then
                     _tae_detail=$(cat "$_tae_work/stage-$_tae_id.err" 2>/dev/null | tr '\r\n' '  ' | sed 's/[[:space:]]*$//')
                     [ -n "$_tae_detail" ] || _tae_detail="Cannot stage $_tae_id."
                     _tae_data=$("$JQ" -cn --arg id "$_tae_id" --arg detail "$_tae_detail" '{blocking_id:$id,required:"verified archive",available:[],remedy:"Fix the package archive/source and replan.",detail:$detail}')
@@ -2918,6 +3017,7 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
         for _tae_p in "$_tae_work/stage"/*; do
             [ -d "$_tae_p" ] || continue
             _tae_need_root=$((_tae_need_root + $(tx_du_kb "$_tae_p") + 64))
+            _tae_need_run=$((_tae_need_run + $(tx_manifest_extra_kb "$_tae_p/manifest.json")))
         done
         _tae_need_root=$((_tae_need_root + $(tx_du_kb "$_tae_work/config") + 64))
     fi
@@ -3139,13 +3239,20 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
     done < "$_tae_work/suspend.txt"
 
     # Execute mutation steps in plan order (prerequisites before dependents).
+    _tae_step_idx=0
     while IFS='	' read -r _tae_act _tae_id _tae_s _tae_from _tae_to _tae_reason; do
         [ -n "$_tae_act" ] || continue
+        _tae_step_idx=$((_tae_step_idx + 1))
+        _tae_pct=50
+        if [ "$_tae_step_total" -gt 0 ] 2>/dev/null; then
+            _tae_pct=$((50 + (_tae_step_idx * 35 / _tae_step_total)))
+        fi
         case $_tae_act in
             enable)
                 # Activation is performed after all file mutations and installs.
                 continue ;;
         esac
+        write_progress "$_tae_act" "$_tae_pct" "Running $_tae_act for $_tae_id ($_tae_step_idx/$_tae_step_total)..." "$_tae_step_idx" "$_tae_step_total"
         printf '%s\t%s\n' "$_tae_act" "$_tae_id" >> "$_tae_work/started.log"
         _tae_p=$ROOT/packages/$_tae_id
         case $_tae_act in
@@ -3232,6 +3339,7 @@ tx_apply_execute() { # token_record_file input_file resolver_result_file result_
             continue
         fi
         printf 'activate\t%s\n' "$_tae_id" >> "$_tae_work/activated.log"
+        write_progress activating 90 "Activating $_tae_id..." "$_tae_step_total" "$_tae_step_total"
         if ! run_hook "$_tae_p" "$_tae_id" enable.sh; then
             tx_fail_after_mutation hook_failed "enable.sh failed for $_tae_id."
             return 1

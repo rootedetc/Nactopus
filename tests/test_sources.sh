@@ -296,24 +296,24 @@ mkdir -p "$DEMO_ROOT/etc/keys"
 cp "$TEST_TMP/demo-pub.pem" "$DEMO_ROOT/etc/keys/official.pub"
 run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sync >/dev/null 2>&1 || :
 rows=$(run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sources)
-printf '%s' "$rows" | jq -e '.[0].stale == true and .[0].status == "stale" and .[0].error_code == "unsigned" and .[0].verified == false and .[0].trusted_unsigned == false and .[0].install_allowed == false and .[0].browse_only == true' >/dev/null
+printf '%s' "$rows" | jq -e '(.[] | select(.id == "official")) | .stale == true and .status == "stale" and .error_code == "unsigned" and .verified == false and .trusted_unsigned == false and .install_allowed == false and .browse_only == true' >/dev/null
 ok "pinned official demo with missing signature cannot downgrade to unsigned trust"
 printf 'invalid-signature\n' > "$FIXTURES/official_demo.json.sig"
 run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sync >/dev/null 2>&1 || :
 rows=$(run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sources)
-printf '%s' "$rows" | jq -e '.[0].stale == true and .[0].status == "stale" and .[0].error_code == "bad_signature" and .[0].verified == false and .[0].trusted_unsigned == false and .[0].install_allowed == false and .[0].browse_only == true' >/dev/null
+printf '%s' "$rows" | jq -e '(.[] | select(.id == "official")) | .stale == true and .status == "stale" and .error_code == "bad_signature" and .verified == false and .trusted_unsigned == false and .install_allowed == false and .browse_only == true' >/dev/null
 ok "pinned official demo with invalid signature cannot downgrade to unsigned trust"
 openssl dgst -sha256 -sign "$TEST_TMP/demo-key.pem" -out "$FIXTURES/official_demo.json.sig" "$FIXTURES/official_demo.json"
 run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sync >/dev/null
 rows=$(run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sources)
-printf '%s' "$rows" | jq -e '.[0].status == "synced" and .[0].stale == false and .[0].verified == true and .[0].trusted_unsigned == false and .[0].install_allowed == true and .[0].signature_status == "verified" and .[0].fingerprint != null' >/dev/null
+printf '%s' "$rows" | jq -e '(.[] | select(.id == "official")) | .status == "synced" and .stale == false and .verified == true and .trusted_unsigned == false and .install_allowed == true and .signature_status == "verified" and .fingerprint != null' >/dev/null
 ok "cryptographically verified pinned official demo sets verified=true and trusted_unsigned=false"
 jq -e 'all(.packages[]; .verified == true and .trusted_unsigned == false and .install_allowed == true and .stale == false)' "$DEMO_RUN/cache/index.json" >/dev/null
 ok "catalog marks verified signed official packages install_allowed=true without trusted_unsigned"
 printf 'invalid-signature\n' > "$FIXTURES/official_demo.json.sig"
 run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sync >/dev/null 2>&1 || :
 rows=$(run_src_alt "$DEMO_ROOT" "$DEMO_RUN" sources)
-printf '%s' "$rows" | jq -e '.[0].stale == true and .[0].status == "stale" and .[0].error_code == "bad_signature" and .[0].trusted_unsigned == false and .[0].install_allowed == false and .[0].browse_only == false' >/dev/null
+printf '%s' "$rows" | jq -e '(.[] | select(.id == "official")) | .stale == true and .status == "stale" and .error_code == "bad_signature" and .trusted_unsigned == false and .install_allowed == false and .browse_only == false' >/dev/null
 ok "tampered pinned official signature marks stale cache non-installable"
 if NACTOPUS_ROOT="$DEMO_ROOT" NACTOPUS_RUN="$DEMO_RUN" JQ="$JQ_BIN" sh -c '. "$1"; sources_cache_installable official' sh "$SRC"; then
     fail_test "tampered pinned official demo should not be installable"

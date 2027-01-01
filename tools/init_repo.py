@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_ACTION_REF = "0123456789abcdef0123456789abcdef01234567"
+DEFAULT_ACTION_REF = "5a57b158ee49e41428a664d3ae3363ae1f981962"
 ACTION_REF_RE = re.compile(r"^[0-9a-f]{40}\Z")
 
 
@@ -135,9 +135,10 @@ def _build_publish_workflow(action_ref: str, packages_json: str) -> str:
     template_path = ROOT / "tools" / "publisher" / "publish.yml"
     if template_path.is_file():
         text = template_path.read_text(encoding="utf-8")
-        text = text.replace(
-            "rootedetc/Nactopus@0123456789abcdef0123456789abcdef01234567",
+        text = re.sub(
+            r"rootedetc/Nactopus@[0-9a-f]{40}",
             f"rootedetc/Nactopus@{action_ref}",
+            text,
         )
         text = text.replace(
             "'[\"packages/base\", \"packages/hello\"]'",
