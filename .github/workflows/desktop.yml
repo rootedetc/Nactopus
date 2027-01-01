@@ -59,13 +59,18 @@ jobs:
         uses: Swatinem/rust-cache@40880b8e0c0c94957362ab1608d2c2b424e2f026
         with:
           workspaces: desktop -> target
+      - name: Fetch static ARMv7 runtime dependencies
+        run: python tools/fetch_deps.py
       - name: Compile helper and run helper and packaging fixture tests
+        shell: bash
         run: |
           python -m py_compile desktop/helper/nactopus_helper.py desktop/packaging/common/stage_resources.py desktop/packaging/common/make_ico.py desktop/packaging/common/checksum_artifacts.py
           python -m unittest -v desktop/helper/tests/test_helper.py
           python -m unittest discover -v -s desktop/packaging/common/tests -p "test_*.py"
           python -m unittest discover -v -s desktop/packaging/windows/tests -p "test_*.py"
-          python -m unittest discover -v -s desktop/packaging/linux/tests -p "test_*.py"
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            python -m unittest discover -v -s desktop/packaging/linux/tests -p "test_*.py"
+          fi
       - name: Run controller, protocol, worker and UI fixture tests
         run: cargo test --locked --manifest-path desktop/Cargo.toml
       - name: Check release build compiles
@@ -155,6 +160,8 @@ jobs:
           --name nactopus-helper --distpath dist/helper
           --workpath build/pyinstaller --specpath build/pyinstaller
           desktop/helper/nactopus_helper.py
+      - name: Fetch static ARMv7 runtime dependencies
+        run: python tools/fetch_deps.py
       - name: Stage runtime resources and SBOM
         shell: bash
         run: |
