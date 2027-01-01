@@ -4,6 +4,17 @@ on:
   pull_request:
   push:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag (e.g. v0.1.0) to attach installers and manager update assets to"
+        required: false
+        type: string
+        default: ""
+      allow_self_update:
+        description: "Allow in-place self-update instead of requiring full reinstall (default: false)"
+        required: false
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -13,7 +24,7 @@ permissions:
 
 concurrency:
   group: desktop-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'release' && !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
   RUST_TOOLCHAIN: "1.100.1"
@@ -294,7 +305,10 @@ jobs:
           python desktop/packaging/common/checksum_artifacts.py --root dist --output dist/SHA256SUMS.artifacts
           cat dist/SHA256SUMS.artifacts
       - name: Attest build provenance (release artifacts)
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'release'
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          github.event_name == 'release' ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
         uses: actions/attest-build-provenance@9d57eef8c06cd9d6b433effeeb7a6a77b3ff94ad
         with:
           subject-path: "dist/**/Nactopus-Installer-*"
@@ -320,3 +334,231 @@ jobs:
             dist/release-policy.json
             dist/sbom-cargo-metadata.json
             dist/resources/resources.sha256
+
+  # Deterministic manager self-update bundle (tarball, manifest, OpenSSL signature).
+  # Runs only for releases (v* tag push, published release, or workflow_dispatch
+  # with release_tag). Fails closed with clear instructions if NACTOPUS_MANAGER_KEY
+  # is not configured rather than shipping unsigned/broken self-update assets.
+  manager-release:
+    name: Build & sign manager update bundle
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    environment: desktop-release
+    needs: desktop-tests
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      NACTOPUS_MANAGER_KEY: ${{ secrets.NACTOPUS_MANAGER_KEY }}
+      RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || (github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name) }}
+      ALLOW_SELF_UPDATE: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_self_update && 'true' || 'false' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Set up Python
+        uses: actions/setup-python@bb5e5575e12eb054fcabfc659449102a2e4d0c9d
+        with:
+          python-version: "3.12"
+      - name: Verify manager signing secret is configured
+        shell: bash
+        run: |
+          if [ -z "${NACTOPUS_MANAGER_KEY:-}" ]; then
+            echo "::error::Missing GitHub Actions secret NACTOPUS_MANAGER_KEY."
+            echo "Self-update clients fail closed without a detached OpenSSL signature (nactopus-release.json.sig) matching etc/keys/nactopus.pub." >&2
+            echo "Configure the secret from your local signing key (never commit the key to git):" >&2
+            echo "  gh secret set NACTOPUS_MANAGER_KEY < ~/.config/nactopus/manager/signing.pem" >&2
+            echo "  (or target the environment: gh secret set NACTOPUS_MANAGER_KEY --env desktop-release < ~/.config/nactopus/manager/signing.pem)" >&2
+            exit 1
+          fi
+      - name: Build, sign, and verify deterministic manager update bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(tr -d '\r\n' < VERSION)
+          EXPECTED_TAG="v${VERSION}"
+          if [ "$RELEASE_TAG" != "$EXPECTED_TAG" ]; then
+            echo "::error::Release tag '$RELEASE_TAG' does not match VERSION '$VERSION' (expected '$EXPECTED_TAG')."
+            exit 1
+          fi
+          python3 - "$VERSION" <<'PY'
+          import sys
+          sys.path.insert(0, "tools")
+          from build_release import validate_version, extract_latest_changelog_version
+          version = validate_version(sys.argv[1])
+          latest = extract_latest_changelog_version()
+          if version != latest:
+              sys.exit(f"VERSION ({version}) and latest CHANGELOG.md entry ({latest}) disagree")
+          PY
+
+          KEY_FILE=$(mktemp "$RUNNER_TEMP/nactopus-manager-key.XXXXXX")
+          WORK_DIR=$(mktemp -d "$RUNNER_TEMP/manager-release.XXXXXX")
+          cleanup() {
+            rm -f "$KEY_FILE"
+            rm -rf "$WORK_DIR"
+          }
+          trap cleanup EXIT
+          chmod 600 "$KEY_FILE"
+
+          if printf '%s' "$NACTOPUS_MANAGER_KEY" | grep -q -- '-----BEGIN'; then
+            printf '%s\n' "$NACTOPUS_MANAGER_KEY" > "$KEY_FILE"
+          else
+            printf '%s' "$NACTOPUS_MANAGER_KEY" | base64 --decode > "$KEY_FILE"
+          fi
+          if ! grep -q -- '-----BEGIN' "$KEY_FILE"; then
+            echo "::error::NACTOPUS_MANAGER_KEY is neither a raw PEM private key nor a base64-encoded PEM private key."
+            exit 1
+          fi
+
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          REINSTALL_FLAG="--requires-reinstall"
+          if [ "$ALLOW_SELF_UPDATE" = "true" ]; then
+            REINSTALL_FLAG="--allow-self-update"
+          fi
+
+          for pass in a b; do
+            python3 tools/build_release.py "$WORK_DIR/$pass" \
+              --version "$VERSION" \
+              --url-base "$BASE_URL" \
+              --sign-key "$KEY_FILE" \
+              "$REINSTALL_FLAG"
+          done
+          diff -r "$WORK_DIR/a" "$WORK_DIR/b"
+
+          MANIFEST="$WORK_DIR/a/nactopus-release.json"
+          ARCHIVE="nactopus-update-${VERSION}.tar.gz"
+          openssl dgst -sha256 -verify etc/keys/nactopus.pub -signature "$MANIFEST.sig" "$MANIFEST"
+
+          if [ "$ALLOW_SELF_UPDATE" = "true" ]; then
+            jq -e --arg url "$BASE_URL/$ARCHIVE" --arg version "$VERSION" \
+              '.version == $version and .url == $url and .requires_reinstall == false' "$MANIFEST" >/dev/null
+          else
+            jq -e --arg url "$BASE_URL/$ARCHIVE" --arg version "$VERSION" \
+              '.version == $version and .url == $url and .requires_reinstall == true' "$MANIFEST" >/dev/null
+            tar -tzf "$WORK_DIR/a/$ARCHIVE" | grep -qx REINSTALL_REQUIRED.txt
+            sh tests/test_manager_assets.sh "$WORK_DIR/a"
+          fi
+
+          (cd "$WORK_DIR/a" && printf '%s  %s\n' "$(jq -er .sha256 nactopus-release.json)" "$ARCHIVE" | sha256sum -c -)
+
+          mkdir -p dist/manager
+          cp "$WORK_DIR/a/$ARCHIVE" "$MANIFEST" "$MANIFEST.sig" dist/manager/
+      - name: Upload manager update bundle artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nactopus-manager-release
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/manager/nactopus-update-*.tar.gz
+            dist/manager/nactopus-release.json
+            dist/manager/nactopus-release.json.sig
+
+  # Collect all desktop installers and the signed manager update bundle, generate
+  # a unified SHA256SUMS, and attach them to the GitHub Release for RELEASE_TAG.
+  publish-release:
+    name: Publish GitHub Release assets
+    if: >-
+      github.event_name == 'release' ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    environment: desktop-release
+    needs: [desktop-package, manager-release]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || (github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a
+      - name: Download macOS installer artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nactopus-installer-macos-arm64
+          path: artifacts/macos
+      - name: Download Windows installer artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nactopus-installer-windows-x64
+          path: artifacts/windows
+      - name: Download Linux installer artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nactopus-installer-linux-x64
+          path: artifacts/linux
+      - name: Download manager update bundle artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nactopus-manager-release
+          path: artifacts/manager
+      - name: Stage and verify release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(tr -d '\r\n' < VERSION)
+          rm -rf release-assets
+          mkdir -p release-assets
+
+          copy_required() {
+            local dir=$1
+            local name=$2
+            local found
+            found=$(find "$dir" -type f -name "$name" | head -n 1)
+            if [ -z "$found" ] || [ ! -f "$found" ]; then
+              echo "::error::Missing required release asset '$name' under '$dir'"
+              find "$dir" -maxdepth 3 -ls >&2 || true
+              exit 1
+            fi
+            cp "$found" "release-assets/$name"
+          }
+
+          copy_required artifacts/macos "Nactopus-Installer-${VERSION}-macOS-arm64.dmg"
+          copy_required artifacts/windows "Nactopus-Installer-${VERSION}-Windows-x64-setup.exe"
+          copy_required artifacts/linux "Nactopus-Installer-${VERSION}-Linux-x86_64.AppImage"
+          LINUX_ASC=$(find artifacts/linux -type f -name "Nactopus-Installer-${VERSION}-Linux-x86_64.AppImage.asc" | head -n 1 || true)
+          if [ -n "$LINUX_ASC" ] && [ -f "$LINUX_ASC" ]; then
+            cp "$LINUX_ASC" release-assets/
+          fi
+          copy_required artifacts/manager "nactopus-update-${VERSION}.tar.gz"
+          copy_required artifacts/manager "nactopus-release.json"
+          copy_required artifacts/manager "nactopus-release.json.sig"
+
+          openssl dgst -sha256 -verify etc/keys/nactopus.pub \
+            -signature release-assets/nactopus-release.json.sig \
+            release-assets/nactopus-release.json
+
+          (
+            cd release-assets
+            LC_ALL=C sha256sum \
+              "Nactopus-Installer-${VERSION}-Linux-x86_64.AppImage" \
+              "Nactopus-Installer-${VERSION}-Windows-x64-setup.exe" \
+              "Nactopus-Installer-${VERSION}-macOS-arm64.dmg" \
+              "nactopus-update-${VERSION}.tar.gz" \
+              "nactopus-release.json" \
+              "nactopus-release.json.sig" > SHA256SUMS
+          )
+          ls -la release-assets/
+          cat release-assets/SHA256SUMS
+      - name: Create GitHub Release if missing and upload assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+            python3 - "$RELEASE_TAG" "$NOTES_FILE" <<'PY'
+          import pathlib, sys
+          sys.path.insert(0, "tools")
+          from build_release import extract_changelog_section
+          tag, out = sys.argv[1], pathlib.Path(sys.argv[2])
+          version = tag.lstrip("v")
+          section = extract_changelog_section(version) or f"Nactopus {tag}"
+          out.write_text(section + "\n", encoding="utf-8")
+          PY
+            gh release create "$RELEASE_TAG" \
+              --title "Nactopus ${RELEASE_TAG}" \
+              --notes-file "$NOTES_FILE"
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
