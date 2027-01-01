@@ -858,23 +858,12 @@ impl InstallerApp {
             .pl(px(if inset { 86. } else { 20. }))
             .pr(px(20.))
             .py(px(10.))
-            .bg(p.bg_secondary)
-            .border_b_1()
-            .border_color(p.border_subtle)
-            .when(welcome, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .h(px(26.))
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(px(15.))
-                                .child("Nactopus"),
-                        ),
-                )
+            .when(!welcome, |d| {
+                d.bg(p.bg_secondary)
+                    .border_b_1()
+                    .border_color(p.border_subtle)
             })
+            .when(welcome, |d| d.h(px(40.)))
             .when(!welcome, |d| {
                 d.child(
                     div()
@@ -2428,7 +2417,48 @@ pub fn run_gui() {
             };
             gpui_kit::open_window(options, cx, |window, cx| {
                 let app = cx.new(|cx| InstallerApp::new(window, cx));
-                app.update(cx, |app, cx| app.attach_window(window, cx));
+                app.update(cx, |app, cx| {
+                    app.attach_window(window, cx);
+                    #[cfg(debug_assertions)]
+                    if let Ok(preview) = std::env::var("NACTOPUS_PREVIEW_STEP") {
+                        match preview.as_str() {
+                            "welcome" => {
+                                app.welcome = true;
+                            }
+                            "prepare" => {
+                                app.welcome = false;
+                                app.controller.step = Step::Prepare;
+                            }
+                            "connect" => {
+                                app.welcome = false;
+                                app.controller.step = Step::Connect;
+                                app.controller.target = Some(crate::controller::TargetStrip {
+                                    address: "192.168.1.42:22".into(),
+                                    fingerprint: "SHA256:example-preview-fingerprint".into(),
+                                    algorithm: "ssh-ed25519".into(),
+                                    firmware: TARGET_FIRMWARE.into(),
+                                    version: APP_VERSION.into(),
+                                    mode: Some(InstallMode::Fresh),
+                                });
+                            }
+                            "finish" => {
+                                app.welcome = false;
+                                app.controller.step = Step::Finish;
+                                app.controller.finish.outcome = Some(FinalOutcome::Verified);
+                                app.controller.target = Some(crate::controller::TargetStrip {
+                                    address: "192.168.1.42:22".into(),
+                                    fingerprint: "SHA256:example-preview-fingerprint".into(),
+                                    algorithm: "ssh-ed25519".into(),
+                                    firmware: TARGET_FIRMWARE.into(),
+                                    version: APP_VERSION.into(),
+                                    mode: Some(InstallMode::Fresh),
+                                });
+                            }
+                            _ => {}
+                        }
+                        cx.notify();
+                    }
+                });
                 #[cfg(target_os = "macos")]
                 {
                     let installer = app.downgrade();
