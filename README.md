@@ -66,7 +66,7 @@ Windows and Linux installers still need testing on those platforms. If you run i
 
 ## More documentation
 
-[Installation, `install --reinstall`, recovery, and removal](docs/OPERATIONS.md) · [Architecture](ARCHITECTURE.md) · [UI guide](ui/README.md) · [Daemon contract](daemon/README.md)
+[Installation, reinstall, recovery, and removal](docs/OPERATIONS.md) · [Architecture](ARCHITECTURE.md) · [UI guide](ui/README.md) · [Daemon contract](daemon/README.md)
 
 ## Credits
 
