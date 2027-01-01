@@ -14,7 +14,7 @@ Browse, verify, install, and manage native Qt Quick apps and tweaks on Wave 4 fi
 
 </div>
 
-> **Early release.** Aiming to support all PSA NAC head units (all waves). Current emulator testing uses Wave 4 firmware `44.07.33.32`. Emulator results are not physical NAC results; vehicle installation and hardware compatibility remain unverified. See [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
+> **Early release.** Aiming to support all PSA NAC head units (all waves). Current emulator testing uses Wave 4 firmware `44.07.33.32`. Emulator results are not physical NAC results; vehicle installation and hardware compatibility remain unverified. **Install at your own risk** — modifying head-unit software can cause malfunction or leave the unit unbootable. See [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Overview
 
