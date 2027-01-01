@@ -21,19 +21,24 @@ From a clean reviewed checkout matching the intended tag, check VERSION
 and CHANGELOG.md, then run `sh tools/prepare_manager_release.sh` with
 Python 3, OpenSSL, jq, tar and shasum installed. The script signs two
 builds, compares bytes, verifies the signature, version, URL, archive hash
-and legacy guard, then runs the daemon against local fixtures. Use only
+and legacy guard, then runs the daemon against local fixtures. The script
+writes verified output to `dist/manager-v<VERSION>.<rand>/`. Use only
 the new output directory printed after success. A dirty build is rehearsal
 evidence only. The first release requires full setup or reinstall because
 generated pages and system overlays are outside the in-place archive.
 
 ## Release owner steps
 
-1. Confirm the full installers contain the pinned key and satisfy the
-   release gates in FIRST_RELEASE.md. Prepare one draft on rootedetc/Nactopus
-   at the reviewed commit with tag `v0.1.0` (use the matching tag for future
-   versions). Include the full installers and all three files from the
-   verified directory, retaining their names. The update tarball alone
-   cannot install the manager.
+1. Confirm the full installers (`.dmg`, `.AppImage`, Windows `.exe`; see
+   [../desktop/README.md](../desktop/README.md) and
+   [../.github/workflows/desktop.yml](../.github/workflows/desktop.yml)) contain
+   the pinned key and satisfy the release gates in
+   [archive/FIRST_RELEASE.md](archive/FIRST_RELEASE.md). Prepare one draft on
+   rootedetc/Nactopus at the reviewed commit with tag `v0.1.0` (note: tag
+   `v0.1.0` already exists at `c13f143`, so the build tag and commit must
+   match; use the matching tag for future versions). Include the full
+   installers and all three files from the verified directory, retaining their
+   names. The update tarball alone cannot install the manager.
 2. Download the three draft assets and compare them byte for byte with the
    local build. After approval, publish as the latest stable release.
    Every future latest release must also carry the manifest and signature.

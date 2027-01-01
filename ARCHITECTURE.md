@@ -42,14 +42,7 @@ Garage's `Reader.qml` uses Qt XMLHttpRequest GET and PUT on local file URLs. For
 
 ## First-release source, transaction and IPC contract
 
-The top-level `state.json` fields remain compatible, including `last_request`. Add `last_result`: `null` or `{id, ok, code, message, data}`. New request shapes are:
-
-```json
-{"id":"r1","action":"source_preview","url":"owner/repo"}
-{"id":"r2","action":"source_add","url":"owner/repo","preview_token":"opaque","fingerprint":"64hex"}
-{"id":"r3","action":"plan","operation":"install","pkg":"hello","source_id":"demo"}
-{"id":"r4","action":"apply_plan","plan_token":"opaque"}
-```
+The top-level `state.json` fields remain compatible, including `last_request`. Add `last_result`: `null` or `{id, ok, code, message, data}`. For the full IPC request and response contract, see [daemon/README.md](daemon/README.md) as the single source of truth.
 
 - Preview result data contains `preview_token,url,name,count,fingerprint,verified`. Plan data contains `plan_token,steps,requires_reboot,warnings`; each step has `action,pkg,source_id,from_version,to_version,reason` (null for absent versions). Operations are `install`, `update`, `update_all`, `enable`, `disable` and `uninstall`; `update_all` omits package and source. Existing mutation and enqueue paths use the same planner and refuse unapproved additional changes with `confirmation_required`; drift returns `stale_plan`. Never accept a client-supplied path or step list.
 - Plan/apply tokens are opaque, single-use, bound to request inputs, source digest, pin, installed state and boot, expire after five minutes, and are rechecked under the mutation lock. The planner (`daemon/resolve.jq`) solves all roots together against installed manifests and one current candidate per source/ID, intersects constraints including reverse dependents, expands lockstep in both directions, rejects missing versions, cycles, cross-source ID collisions, implicit downgrades and conflicts, and checks manager floor, exact firmware and detected hardware tags. Unknown hardware fails restricted matches.
@@ -95,7 +88,7 @@ Controlled by `NACTOPUS_BOOT_UPDATE_CHECK=1` and `NACTOPUS_BOOT_CHECK_DELAY=30` 
 Model recovery on nac-garage's `garage/car/run/rescue.sh`. Keep the judge, watcher and persistent records outside the self-update allowlist (`system/*` and `state/*`).
 
 1. Order the judge before overlay and package activation. Evaluate the previous boot once using a boot ID, health evidence and clean shutdown markers. Missing evidence is inconclusive. If the judge cannot run, skip activation.
-2. After two consecutive confirmed failed starts, suppress the Nactopus tile. After three, also suppress all Nactopus-managed package activation. Persist the decision before acting. Leave unrelated modifications alone.
+2. Preceding unconfirmed boots `n` determine suppression: when `n >= 2` (3rd unconfirmed boot), write `state/overlay-disabled`; when `n >= 3` (4th unconfirmed boot), also write `state/tweaks-disabled` to suppress all Nactopus-managed package activation. Persist the decision before acting. Leave unrelated modifications alone.
 3. Start the watcher independently of the UI. Require sustained HMI health before clearing the failure count. A daemon heartbeat alone cannot detect a black screen.
 4. Keep suppression latched across healthy boots. Provide out-of-band status and explicit reset for service access. Never force a reboot or automatically re-enable packages.
 

@@ -2,6 +2,14 @@
 
 This operator guide covers Nactopus 0.1.0 on Wave 4 firmware `44.07.33.32`. Only host-local behavior has automated coverage in this checkout unless stated in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md). Confirm paths, permissions and boot ordering on target hardware before relying on them.
 
+| Action | Command |
+| --- | --- |
+| Fresh install | `python3 tools/deploy.py setup --host 192.168.4.2 --reboot` |
+| Reinstall | `python3 tools/deploy.py install stock --reinstall --reboot` (or `setup --reinstall --reboot`, which defaults to `--stock-dir stock`) |
+| Status & diag | `python3 tools/deploy.py status --host 192.168.4.2` / `diag --lines 100 --host 192.168.4.2` |
+| Rescue reset | `python3 tools/deploy.py rescue-reset --host 192.168.4.2` |
+| Uninstall | `python3 tools/deploy.py uninstall --reboot` |
+
 ## Fresh install
 
 Host prerequisites: Python 3.10+ (stdlib for SDK/acceptance; Pillow for the legacy Python tool suite), Git, `ssh`, and network access for dependencies/stock fetch. From the checkout:
@@ -29,8 +37,8 @@ Only a release certified not to need page/overlay migration may be built with th
 2. From the 0.1.0 checkout run the explicit reinstall path:
 
    ```sh
-   python3 tools/deploy.py install --reinstall --reboot
-   # or when setup should also fetch/prepare stock and dependencies:
+   python3 tools/deploy.py install stock --reinstall --reboot
+   # or when setup should also fetch/prepare stock and dependencies (defaults to --stock-dir stock):
    python3 tools/deploy.py setup --reinstall --reboot
    ```
 
@@ -48,21 +56,13 @@ Do not run `uninstall` as part of an upgrade: it removes `/opt/nactopus` entirel
 
 ## Recovery and safe mode
 
-**Evidence boundary for the recorded host-local results below (2027-01-01).** These commands used synthetic files, disposable roots and stubs; those runs did not access an emulator, network target or physical NAC. The full-suite and separate fixture results are distinguished in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md), which also records separate point-in-time emulator reports and their open findings.
-
-| Local command | Result and actual coverage |
-| --- | --- |
-| `bash tests/test_system.sh` | **184 passed, 0 failed**. Covers rescue thresholds, stubbed overlay unwind, reinstall preservation, injected swap/metadata failures, and a process-kill fixture followed by recovery on the next reinstall. |
-| `sh tests/test_daemon.sh` | **235 assertions passed** in the final full-suite run after fixing the busy-state publication ordering. It covers canonical self-update versions, signed in-place update/swap/rollback/re-exec, reinstall refusal and update-all ordering, but does not interrupt a transaction with power loss. |
-| `sh tests/test_resolver.sh` | **59 assertions passed**. Covers clean transaction rollback and safe mode after a manually seeded transaction marker; it is not a mid-transaction power-loss test. |
-| `cargo test --locked --manifest-path desktop/Cargo.toml --lib backup::tests` | **4 passed**. Covers encrypted backup seal/reopen/entry-hash verification and rejection of wrong passphrases, tampering, unsafe paths and existing destinations using synthetic tar data. |
-| `cargo test --locked --manifest-path desktop/Cargo.toml --test controller_tests` | **11 passed**. Covers controller fixtures including “outcome unknown” blocking automatic install/reboot retry; it does not establish an SSH or target recovery. |
+For current host-local test results, emulator reports, and open evidence gaps, see [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) (which also tracks the 8 active README screenshots).
 
 ### Preserve evidence before repair
 
-Keep the NAC on stable power. Do not automatically retry an install or package mutation, reboot, reset rescue, or delete transaction/reinstall markers and their associated directories. On an authorized target, use an existing trusted SSH session with the expected pinned host identity and collect the read-only diagnostics below before attempting repair. Record the candidate build hash, firmware/hardware, boot ID, installed version, marker contents, package flags, mount ledger, logs and stock checksums. `diag` alone does not include every marker or the mount ledger.
+Keep the NAC on stable power. Do not automatically retry an install or package mutation, reboot, reset rescue, or delete transaction/reinstall markers and their associated directories. On an authorized target, use an existing trusted SSH session (the desktop app uses automatic TOFU on first connect with no manual fingerprint step in the UI, while changed-key blocking still applies) and collect the read-only diagnostics below before attempting repair. Record the candidate build hash, firmware/hardware, boot ID, installed version, marker contents, package flags, mount ledger, logs and stock checksums. `diag` alone does not include every marker or the mount ledger.
 
-The desktop installer's “Outcome unknown” state likewise requires reconnection to the same pinned target and read-only inspection, never an automatic resend. Its controller fixtures prove that UI policy only, not recovery of a target.
+The desktop installer's “Outcome unknown” state likewise requires reconnection to the same host (changed keys remain blocked) and read-only inspection, never an automatic resend. Its controller fixtures prove that UI policy only, not recovery of a target.
 
 ### Interrupted package mutations and quarantine
 
@@ -80,7 +80,7 @@ If the installer is killed mid-swap, recovery occurs on the **next installer inv
 
 ### Off-device backups are not yet a restore procedure
 
-The desktop installer can create an encrypted off-device `nactopus-backup-v1` (`.nacback`) archive of only `etc/sources.json`, `etc/keys`, `etc/nactopus.conf`, `packages`, `config` and `state`. It uses Argon2id and XChaCha20-Poly1305, records entry hashes and a source-state digest, and reopens the archive before reporting success. The legacy on-device `backup`/`create_backup` commands intentionally refuse with `Backups disabled (minimal NAND).`
+The desktop installer can create an encrypted off-device `nactopus-backup-v1` (`.nacback`) archive of only `etc/sources.json`, `etc/keys`, `etc/nactopus.conf`, `packages`, `config` and `state`. It uses Argon2id and XChaCha20-Poly1305, records entry hashes and a source-state digest, and reopens the archive before reporting success. Separately, the desktop app stores a local pre-install snapshot (`desktop/src/backup.rs`, mode `0700`) before install. The legacy on-device `backup`/`create_backup` commands intentionally refuse with `Backups disabled (minimal NAND).`
 
 Local fixtures prove container creation and verification, not target restoration. No real target-derived backup or restore fixture is included, and this candidate implements **no backup-restore operation or reviewed end-to-end restore procedure**. Do not treat a “Backup verified” badge as proof that a NAC can be restored. Keep the archive and its passphrase secure and separate; the passphrase is not stored.
 
@@ -98,17 +98,9 @@ The watcher confirms a boot only after its uptime, HMI-runup and stable-process 
 
 Overlay removal rechecks checksums and unmounts in reverse manifest order. An unresolved mount preserves `/run/nactopus/mounts` for retry. The crash guard uncovers stock pages for a broken QML marker or process crash and latches overlay suppression on the second recorded crash. These behaviors have host-stub coverage, not physical HMI/mount proof.
 
-### Emulator and physical evidence still missing
+### Remaining evidence gaps
 
-The README shows four current `demo-*.png` emulator captures with demo or fixture data; [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) inventories eight repository demo images and two separate point-in-time emulator reports. The install plan and rendered app use a synthetic test source and package. None of these images demonstrates safe mode, an interrupted transaction/reinstall, rescue with the daemon stopped, backup restoration, uninstall or stock restoration. A visible rescue status in a capture is not a rescue test, and the reported emulator runs do not close those recovery gates or provide physical measurements.
-
-Before claiming recovery on hardware, record separate emulator and authorized stationary-vehicle evidence for each claimed configuration:
-
-- Real interruption at package-transaction and reinstall swap/unit/remount boundaries, including failed rollback, subsequent boot, safe-mode behavior and next-invocation journal recovery.
-- Rescue with the daemon absent, the third/fourth-boot thresholds, healthy-boot confirmation, clean shutdown versus crash handling, overlay unmount and unchanged stock checksums.
-- A real target-to-off-device backup followed by reopen/decryption and a compatible restore once a reviewed restore procedure exists; do not substitute the synthetic container tests.
-- Uninstall with real package hooks, mounts, units and root mount modes, followed by reboot and verification of clean stock restoration.
-- Exact candidate/emulator/build hashes, target BusyBox/jq/curl/OpenSSL versions, redacted logs, boot time, RAM/free-space measurements and a clean-room run of the published recovery instructions. The tested physical hardware matrix is currently missing.
+See [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) for the current evidence matrix, the 8 active README screenshots, and the emulator and physical-hardware recovery checks still required before claiming recovery on hardware.
 
 ## Removal and clean stock restoration
 

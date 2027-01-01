@@ -38,6 +38,12 @@ SCREENSHOTS = [
     "demo-discover-live.png",
     "demo-addsource-unsigned-preview.png",
 ]
+INSTALLER_SCREENSHOTS = [
+    "installer-welcome.png",
+    "installer-prepare.png",
+    "installer-connect.png",
+    "installer-finish.png",
+]
 LEGACY_SCREENSHOTS = [
     "nactopus-tab-store.png",
     "nactopus-detail.png",
@@ -239,20 +245,23 @@ def test_docs_exist_and_local_links_resolve():
         "ARCHITECTURE.md",
         "daemon/README.md",
         "ui/README.md",
+        "docs/README.md",
         "docs/CREATING_PACKAGES.md",
         "docs/HOSTING_A_REPO.md",
         "docs/PACKAGE_SPEC.md",
         "docs/SOURCES.md",
         "docs/OPERATIONS.md",
         "docs/RELEASE_EVIDENCE.md",
-        "docs/FIRST_RELEASE.md",
+        "docs/MANAGER_RELEASE.md",
+        "docs/NATIVE_INSTALLER.md",
+        "docs/archive/FIRST_RELEASE.md",
         "tests/acceptance/README.md",
     ]
     missing = [rel for rel in required if not (ROOT / rel).is_file()]
     assert not missing, f"missing docs: {missing}"
     broken = []
     for path in [ROOT / "README.md", ROOT / "ARCHITECTURE.md", ROOT / "daemon/README.md",
-                 ROOT / "ui/README.md", *sorted((ROOT / "docs").glob("*.md"))]:
+                 ROOT / "ui/README.md", *sorted((ROOT / "docs").rglob("*.md"))]:
         for link in markdown_links(path):
             candidate = (path.parent / link).resolve()
             if not str(candidate).startswith(str(ROOT.resolve())):
@@ -272,10 +281,16 @@ def test_screenshots_and_readme_gallery_labels():
         width, height = struct.unpack(">II", data[16:24])
         assert (width, height) == (1920, 720), f"{name}: expected 1920x720, got {width}x{height}"
 
+    for name in INSTALLER_SCREENSHOTS:
+        path = shot_dir / name
+        assert path.is_file(), f"missing current README installer screenshot {name}"
+        assert path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"{name} is not PNG"
+
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     referenced = set(re.findall(r"docs/screenshots/([A-Za-z0-9._-]+\.png)", readme))
-    assert referenced == set(SCREENSHOTS), (
-        f"README gallery must contain exactly the current four images: {sorted(referenced)}"
+    expected_readme_shots = set(SCREENSHOTS) | set(INSTALLER_SCREENSHOTS)
+    assert referenced == expected_readme_shots, (
+        f"README gallery must contain exactly the current eight images: {sorted(referenced)}"
     )
     for name in LEGACY_SCREENSHOTS:
         assert f"docs/screenshots/{name}" not in readme, f"historical gallery image restored: {name}"
@@ -298,21 +313,20 @@ def test_screenshots_and_readme_gallery_labels():
 def test_docs_cover_first_release_contract():
     expectations = {
         "README.md": [
-            "0.1.0", "44.07.33.32", "install --reinstall", "nactopus.py",
-            "RELEASE_EVIDENCE.md", "Check Source", "Verified publisher",
-            "Not verified", "Add Source Anyway",
+            "0.1.0", "44.07.33.32", "nactopus.py",
+            "RELEASE_EVIDENCE.md", "docs/README.md", "docs/OPERATIONS.md",
+            "Check Source", "Verified publisher", "Not verified", "Add Source Anyway",
         ],
         "ARCHITECTURE.md": [
-            "last_result", "source_preview", "apply_plan", "resolve.jq",
-            "sources.sh", "MyApps.qml", "AppHost.qml", "--reinstall",
+            "last_result", "resolve.jq", "sources.sh", "daemon/README.md",
+            "MyApps.qml", "AppHost.qml", "--reinstall",
             "existing raw URL", "no isolation",
         ],
         "docs/PACKAGE_SPEC.md": [
             "entrypoint", "depends", "lockstep", "min_manager", "2147483647",
             "1.10.0", "payload_sha256", "nactopus.json", "yaml_parser.py",
             "Check Source", "check-self-update", "self-update", "requires_reinstall",
-            "--allow-self-update", "update_all",
-            "No public release or manager-update URL is published yet",
+            "update_all", "512",
         ],
         "docs/CREATING_PACKAGES.md": [
             "tools/nactopus.py", "Python 3.10", "--type app", "--type utility",
@@ -321,18 +335,16 @@ def test_docs_cover_first_release_contract():
         "docs/HOSTING_A_REPO.md": [
             "initial_release", "dry_run", "pkey -pubin -outform DER", "RSA-3072",
             "SHA256SUMS", "contents: write", "protected `release` environment",
-            "collision", "existing release", "Check Source", "Verified publisher",
-            "Not verified", "Add Source Anyway", "Advanced", "check-self-update",
-            "self-update", "--allow-self-update", "update_all",
-            "No public release or manager-update URL is published yet",
+            "existing release", "Check Source", "Verified publisher",
+            "Not verified", "Add Source Anyway", "Approve Anyway", "Advanced",
+            "self-update", "PACKAGE_SPEC.md", "MANAGER_RELEASE.md",
         ],
         "docs/SOURCES.md": [
             "owner/repo", "releases/latest/download/nactopus.json", "publisher.pub",
-            "nactopus.json.sig", "browse-only", "key_changed", "bad_signature",
-            "rate_limited", "too_large", "invalid_catalog", "Retry-After",
-            "stale", "source_rows", "Check Source", "Verified publisher",
-            "Not verified", "Add Source Anyway", "Advanced", "check-self-update",
-            "No public release or manager-update URL is published yet",
+            "key_changed", "bad_signature", "rate_limited", "too_large",
+            "invalid_catalog", "Retry-After", "stale", "source_rows",
+            "Check Source", "Verified publisher", "Not verified",
+            "Add Source Anyway", "Approve Anyway", "Advanced", "OPERATIONS.md",
         ],
         "docs/OPERATIONS.md": [
             "--reinstall", "etc/keys", "rescue", "safe mode", "uninstall",
@@ -342,8 +354,8 @@ def test_docs_cover_first_release_contract():
             "No public release or manager-update URL is published yet",
         ],
         "docs/RELEASE_EVIDENCE.md": [
-            "unverified", "emulator", "device", "simulated", "stale post-update",
-            "open item", "No commit", "not verified",
+            "emulator", "device", "stale post-update", "v0.1.0",
+            "Open release blockers", "unretained local scratch",
         ],
         "daemon/README.md": [
             "last_result", "source_rows", "source-preview", "source-confirm",
@@ -366,7 +378,7 @@ def test_docs_cover_first_release_contract():
     # Guard the current touch flow without banning technical preview_token/API names.
     for rel in (
         "README.md", "docs/SOURCES.md", "docs/HOSTING_A_REPO.md",
-        "docs/FIRST_RELEASE.md", "docs/PACKAGE_SPEC.md",
+        "docs/archive/FIRST_RELEASE.md", "docs/PACKAGE_SPEC.md",
     ):
         text = (ROOT / rel).read_text(encoding="utf-8").lower()
         for obsolete in ("i trust this publisher", "use key", "choose **preview**", "**key** panel"):

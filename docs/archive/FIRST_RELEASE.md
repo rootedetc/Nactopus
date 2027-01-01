@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Archived document.** This is a pre-implementation release checklist and integration plan superseded by the live documentation. See the [docs index](../README.md) for current guides and specifications.
+
 # First public release
 
 This is a release checklist and proposed integration contract. Every gate below blocks publication. The working tree identifies itself as **0.1.0**. It already contains changes to the store, notifier, daemon, packaging, deployment, overlay, tests and screenshots. Capture the starting diff and untracked file list before assigning work. Preserve those edits and run the baseline tests below before changing behavior. Record failures separately. Emulator screenshots with demo, fixture or simulated updates prove layout only; host-local results and physical NAC evidence must be recorded separately.

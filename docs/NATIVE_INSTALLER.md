@@ -1,98 +1,114 @@
 # Nactopus desktop installer
 
-**Proposed design • manager 0.1.0 • Wave 4 firmware 44.07.33.32**
+**Implemented in `desktop/` • manager 0.1.0 • Wave 4 firmware 44.07.33.32 • unsigned alpha (unverified on physical hardware)**
 
-The wizard installs the manager on one stationary, user-owned NAC with existing authorized root SSH. It runs locally as a standard desktop user. It neither provisions access nor changes firmware. No account, telemetry, background discovery, remote service or automatic reboot. The [first release amendments](FIRST_RELEASE.md#reviewed-contract-amendments-take-precedence) govern the payload. This document establishes no tested hardware or shipping desktop builds.
+The wizard installs the manager on one stationary, user-owned NAC with existing authorized root SSH. It runs locally as a standard desktop user, never provisions access or changes firmware, and includes no account, telemetry, background discovery, remote service or automatic reboot.
 
-## Desktop decision
+- See [desktop/README.md](../desktop/README.md) for build and run commands.
+- The [archived first-release contract](archive/FIRST_RELEASE.md#reviewed-contract-amendments-take-precedence) documents the original payload amendments.
+- This document establishes no tested physical hardware or signed/notarized public desktop release.
 
-Use Rust, [GPUI and gpui_platform](https://gpui.rs/docs/) with Longbridge [GPUI Kit](https://github.com/longbridge/gpui-kit) (formerly linked as [GPUI Component](https://github.com/longbridge/gpui-component)). Use its inputs, dialogs, lists, themes and progress controls. Build the stepper and review summary locally. Bare GPUI would also require maintaining input editing, focus and control styling. Keep Qt/QML on the NAC. The existing store depends on the target environment and offers no desktop deployment controller.
+## Desktop stack
 
-[Blood](https://blood-lang.org/) has its own pkg/ui and native toolchain. Its [release notes](https://blood-lang.org/changelog) list v0.0.23 compiler artifacts for macOS arm64, Linux x86-64 and arm64, and Windows x86-64. They also flag pre-alpha compatibility and unaudited crypto/TLS. Compiler downloads alone establish neither equivalent UI behavior nor accessible packaged builds. Using Blood UI would require a separate implementation or a language bridge to GPUI. Reconsider after a packaged three-platform prototype demonstrates input, accessibility, worker cancellation and maintained transport bindings.
-
-GPUI documents macOS, Windows and Linux integration, including X11 and Wayland features. Freeze one compatible GPUI/platform/Kit revision set, Rust toolchain and Cargo.lock after a three-OS spike. Verify actual crate names, licenses, font and icon redistribution, GPU initialization, clipboard and accessibility on that set. Block unsupported builds. Use licensed assets only.
+- **UI and platform:** Rust with [GPUI and gpui_platform](https://gpui.rs/docs/) and Longbridge [GPUI Kit](https://github.com/longbridge/gpui-kit) (formerly [GPUI Component](https://github.com/longbridge/gpui-component)) for inputs, dialogs, lists, themes and progress controls. The stepper and review summary are built locally.
+- **Pinned toolchain:** Dependencies, GPUI/Kit revisions and the Rust toolchain are pinned in `desktop/Cargo.toml`, `desktop/Cargo.lock` and `desktop/rust-toolchain.toml`.
+- **Target UI:** Qt/QML stays on the NAC. The in-car store depends on the target environment and does not provide a desktop deployment controller.
+- **Platform support:** GPUI targets macOS, Windows and Linux (X11 and Wayland). Verify licenses, font/icon redistribution, GPU initialization, clipboard and accessibility before shipping each platform.
 
 ### Design reference and credit
 
-[@daleanthony’s concept](https://github.com/Omelnyk55/nac_unchained/issues/128) explicitly invites adaptation. Use the [clickable mockup](https://github.com/user-attachments/files/37017208/nac-unchained-mockup.zip) as a visual reference for Welcome, vehicle selection and the “Your NAC” compatibility summary. Adapt the feature selection screen into a review of the manager installation. Keep third-party package selection in the in-car store. Show detected facts separately from user-selected vehicle details and tested configurations.
-
-Include [Designed with Flint Design System](https://flintsystem.design/) in the installer’s About view and README when shipping the design. Credit @daleanthony and link the original issue. Use Nactopus branding and text vehicle names. The invitation does not establish redistribution rights for automaker logos, fonts or other third-party assets. [Project-specific confirmation was requested](https://github.com/Omelnyk55/nac_unchained/issues/128#issuecomment-8228119353).
+- [@daleanthony's concept](https://github.com/Omelnyk55/nac_unchained/issues/128) explicitly invites adaptation; the [clickable mockup](https://github.com/user-attachments/files/37017208/nac-unchained-mockup.zip) informed the Welcome screen, vehicle selection and "Your NAC" compatibility summary.
+- Feature selection was adapted into a manager installation review; third-party package selection remains in the in-car store.
+- Detected facts are shown separately from user-selected vehicle details and tested configurations.
+- Use Nactopus branding and text vehicle names only (no unverified automaker logos or third-party assets).
 
 ## Experience and state machine
 
-One resizable window, approximately 900 × 620 logical pixels. A narrow numbered rail shows completed steps and the current step. The content pane has one task, concise instructions and inline corrective actions. Keep a persistent target strip after selection and a sticky footer with Back, Cancel and one named primary action. At narrow widths collapse the rail to “Step n of m”. Support scrolling, system light/dark and high contrast, visible focus, keyboard traversal, accessible labels and announced status changes. Never rely on color alone. No default Enter on trust, write, reset or reboot dialogs.
+- **Window:** One resizable window, `960 × 556` logical pixels (minimum `680 × 540`).
+- **Chrome:** A narrow numbered rail shows completed and current steps; the content pane holds one task with concise instructions and inline corrective actions. A persistent target strip appears after selection, with a sticky footer containing Back, Cancel and one named primary action. At narrow widths the rail collapses to "Step n of m".
+- **Accessibility:** Scrolling, system light/dark and high contrast, visible focus, keyboard traversal, accessible labels and announced status changes. Never rely on color alone. No default Enter on trust, write, reset or reboot dialogs.
+
+A **Welcome** screen precedes Step 1. Changing address, interface, identity, release or mode invalidates downstream checks and consent. Back never replays an action. Closing during commit follows the same rules as Cancel.
 
 | Step | Visible state and transition |
 | --- | --- |
+| Welcome | Entry screen introducing the installer before starting Step 1. |
 | 1 Prepare | Show version, supported target, authorized access requirement and offline readiness. Require parked vehicle, stable power and permission. Verify local release before enabling Find my NAC. |
-| 2 Find | Idle → listening → candidates or empty. Manual IP always available. Show interface, address, port, advertised name and last seen. Select exactly one and confirm “Connect to this address”. |
-| 3 Connect | Connecting → verify identity → authenticate → read-only identification. Show independent reachability, SSH, authorization and setup evidence. Offer targeted recovery below. |
+| 2 Find | Idle → listening → candidates or empty. Manual IP always available. Show interface, address, port, advertised name and last seen. Select one and confirm "Connect to this address". |
+| 3 Connect | Connecting → verify identity → authenticate → read-only identification. Show reachability, SSH, authorization and setup evidence with targeted recovery below. |
 | 4 Check | Pending → pass, blocked or recovery required per check. Show observed and expected values. Unknown mandatory evidence blocks Continue. |
-| 5 Protect and review | Show fresh install or explicit reinstall, backup location and verification, launcher placement, affected files, space, restart and removal consequences. Show address, fingerprint, firmware and version again. Require fresh confirmation with Install or Reinstall and keep my data. |
-| 6 Install | Prepare pages → build → transfer → validate → commit → inspect. Display current action, elapsed time and expandable sanitized details. Show actual byte counts when known and indeterminate progress otherwise. |
+| 5 Protect and review | Show fresh install or explicit reinstall, backup location and verification, launcher placement, affected files, space, restart and removal consequences. Repeat address, fingerprint, firmware and version. Require fresh confirmation. |
+| 6 Install | Prepare pages → build → transfer → validate → commit → inspect. Display current action, elapsed time, expandable sanitized details, byte counts when known and indeterminate progress otherwise. |
 | 7 Restart and verify | Await restart → reconnect → check services → confirm screen. Offer Restart later with a resumable receipt. Restart now needs separate consent. |
-| 8 Finish | Verified, pending user check, or needs recovery. Offer tour, save report and close. A successful transfer alone never shows Installed and verified. |
-
-Changing address, interface, identity, release or mode invalidates downstream checks and consent. Expire stale checks and repeat immediately before writing. Back never replays an action. Closing during commit follows the same rules as Cancel.
+| 8 Finish | Verified, pending user check, or needs recovery. Offer tour, save report and close. Transfer alone never shows Installed and verified. |
 
 ### Connection decisions
 
-* On explicit request, browse local OS service advertisements such as DNS-SD _ssh._tcp for 15 seconds on the chosen private interface. Deduplicate endpoints, expire stale entries and sanitize names. No NAC-specific advertisement is assumed. Accept literal on-link private or link-local unicast addresses with IPv6 scope where needed and a validated port (default 22). Reject public, loopback, multicast, broadcast, ambiguous routes and command fragments. Revalidate the route at connection. No subnet sweeps, guesses, automatic login or fallback host. Manual entry remains usable when multicast permission is denied.
-* Timeout, no route or refusal means connection unavailable. Check network, power and address. A non-SSH response means wrong service. Neither proves absence of open-my-nac. Show the negotiated host key type and SHA-256 fingerprint before credentials. Require independent comparison on first use and pin per endpoint in a private application store. A changed key blocks connection until separately reverified and deliberately replaced. No silent accept-new.
-* Prefer an explicitly selected agent identity or key. Allow a session-only masked password if supported. No credential lists, automatic retries, forwarding, shell interpolation or secrets in arguments, environment, disk, receipts or logs. Clear sensitive buffers promptly. Rejected authentication returns to credential selection. Authenticated non-root access stops at insufficient permissions. Never attempt escalation.
-* Track open-my-nac separately. Only a documented version-specific marker read after authentication can support “Detected”. Until such a marker is validated show “Unknown”, with user-reported setup labeled separately. An SSID, address, banner or root shell cannot establish provenance. Other authorized root SSH can qualify. For missing access offer the verified [upstream open-my-nac README and setup documentation](https://github.com/ludwig-v/open-my-nac#readme) in the external browser on request. Do not fetch or run provisioning code. Return to Find after independent setup.
+- **Discovery:** On explicit request, browse local OS service advertisements (e.g., DNS-SD `_ssh._tcp`) for 15 seconds on the chosen private interface. Deduplicate endpoints, expire stale entries and sanitize names. Manual entry accepts literal on-link private or link-local unicast addresses (IPv6 scope where needed) and a validated port (default 22). No subnet sweeps, guesses, automatic login or fallback host.
+- **Host key verification:** Current implementation uses quiet automatic trust-on-first-use (TOFU) and pins the host key per endpoint in a private application store. A **changed key still blocks** connection until separately reverified and deliberately replaced.
+- **Authentication:** The current UI presents a single root password prompt (session-only, masked; no credential lists, automatic retries, forwarding, shell interpolation or secrets in arguments, environment, disk, receipts or logs). Key and SSH-agent branches remain in the controller and worker for future UI exposure. Rejected authentication returns to credential entry; non-root access stops at insufficient permissions.
+- **open-my-nac tracking:** Only a documented version-specific marker read after authentication supports "Detected". Until validated, show "Unknown", with user-reported setup labeled separately. For missing access, link to the [upstream open-my-nac README](https://github.com/ludwig-v/open-my-nac#readme) externally; do not fetch or run provisioning code.
 
 ## Deployment boundary
 
-A Rust controller owns a typed state machine, one operation per target, deadlines and cancellation. GPUI observes immutable snapshots on the UI thread. A worker owns the pinned SSH session and exposes only predefined operations. Use a private, versioned framed pipe to a bundled Python 3.10+ helper for existing packaging logic. Bound message sizes, reject unknown protocol versions and discard stale events by run ID. Include phase, sequence, completed/total bytes if measurable, stable error code and retry classification. Keep credentials inside the transport. No arbitrary remote commands from UI strings or helper output.
+- A Rust controller owns a typed state machine, one operation per target, deadlines and cancellation. GPUI observes immutable snapshots on the UI thread.
+- A worker owns the pinned SSH session and exposes only predefined operations over a private, versioned framed pipe (`NACTHP`) to the bundled Python 3.10+ helper.
+- Message sizes are bounded, unknown protocol versions are rejected and stale events are discarded by run ID. Credentials stay inside the transport; no arbitrary remote commands come from UI strings or helper output.
 
-**Current gap.** [deploy.py](../tools/deploy.py) setup can reuse local stock, fetch dependencies and call install. Its SSH wrapper uses accept-new, captures subprocess output and stages in a fixed directory that it removes. The install parser now forwards --reinstall to [install.sh](../system/install.sh), which accepts it alongside --no-reboot and includes a reinstall journal. Reconcile that journal with the wizard receipt during recovery. Flag support alone does not establish crash safety. Do not drive this CLI by parsing prose. Require the following shared backend changes before shipping.
+### Implemented
 
-1. Extract transport-independent setup/install operations from deploy.py behind the existing CLI and the worker protocol. Preserve legacy commands. Use the same stock verification, [page generator](../tools/make_pages.py), bundle_files/build_bundle, dependency checks and target install script in both paths. Ship verified ARMv7 curl, jq and CA bundle with the signed release. No PATH Python, runtime dependency downloads, test overrides or allow-no-deps. Check detached release signature against independently pinned signing material and verify inventory before executing helpers.
-2. Read hardware identity against the approved matrix and firmware from the target version file or os-release BUILD_ID using the script's supported suffix rules. Block conflicting evidence, unsupported variants and unknown hardware. Check root, target ABI, systemd target, mount state, required utilities, actual signing verification capability with passing and failing vectors, free RAM, temporary and persistent space including simultaneous old/new trees and rollback. Use measured release thresholds. Missing measurements block release. Detect outstanding transactions, rescue, foreign units, symlinks and overlay conflicts.
-3. Fetch the original Applications page from this target into a private per-run directory. For reinstall require verified underlying stock, never the active generated overlay. Match the stock guard (MD5 0a06510926c00a3d4c36e57f58a03e47) plus a release-approved SHA-256 digest. MD5 alone only checks legacy compatibility. Generate the reviewed tab placement locally. Verify pages.txt, daemon/sources.sh, daemon/resolve.jq, etc/keys and full release inventory. Never distribute stock or reuse another device's pages.
-4. Acquire an exclusive target lock and recheck identity, state and backup consistency before mutation. Replace shared staging with an exclusively created private run directory. Stream the verified bundle, check SHA-256 before extraction, restrict paths, types and size, then check files.md5. Invoke system/install.sh --no-reboot with --reinstall only for confirmed reinstall. Require matching tools/deploy.py install --reinstall semantics and tests for both flags together. Leave unit management, recoverable swap and restoration of original mount permissions to the target script. Do not extend daemon self-update to system files, pages, keys, configuration or state.
-5. Record a minimal durable target operation marker before mutation, with run ID, phase and expected version. Require consistent commit or verified rollback before clearing it. Keep only a private desktop receipt for resumption with target pin, run ID, release digest and phase. No persistent target logs or backup archives. Clean only proven run-owned temporary files.
+- `desktop/helper/nactopus_helper.py` implements the packaged helper behind the framed `NACTHP` protocol.
+- `tools/deploy.py` and `system/install.sh` support `--reinstall` alongside `--no-reboot`, with a reinstall journal in `system/install.sh`.
+- Local pre-install snapshot support lives in `desktop/src/backup.rs` (directory mode `0700`).
 
-### Protection and recovery
+### Still open before shipping
 
-Fresh requires absent /opt/nactopus and no conflicting units or links. Record original hashes, unit inventory and mount state off-device. Existing recognized installs require explicit reinstall and a consistent, encrypted off-device backup of etc/sources.json, etc/keys, etc/nactopus.conf, packages, config and state with metadata and hashes. Quiesce writers under lock, stream directly to the chosen destination, reopen and verify every entry before swap. Abort on cancellation, insufficient space, changed data or unreadable backup. Preserve those paths in place and compare after commit. Explain key custody, retention and deletion. This backup covers manager data only. Never silently uninstall, downgrade, overwrite unknown trees or restore across identities. Restore requires a compatible reviewed recovery procedure and explicit selection.
+- `tools/deploy.py`'s legacy SSH wrapper still uses `accept-new` (must not be used as the wizard's transport without pinned host-key verification).
+- Reconcile the `system/install.sh` reinstall journal with the desktop receipt during recovery and verify crash safety end to end.
+- Enforce signed release verification with independently pinned signing material, verified ARMv7 curl/jq/CA bundle, and full hardware/firmware matrix checks before mutation.
+- Platform code signing and notarization (Developer ID / SignTool / AppImage detached signature).
+- Physical NAC testing on each claimed configuration.
+
+## Protection and recovery
+
+- **Fresh install:** Requires absent `/opt/nactopus` and no conflicting units or links. `desktop/src/backup.rs` takes a local pre-install snapshot (mode `0700`) recording original hashes, unit inventory and mount state off-device.
+- **Reinstall:** Existing recognized installs require explicit reinstall and a verified backup of `etc/sources.json`, `etc/keys`, `etc/nactopus.conf`, packages, config and state with metadata and hashes. Preserve those paths in place and compare after commit.
+- **Scope:** Backups cover manager data only. Never silently uninstall, downgrade, overwrite unknown trees or restore across identities.
 
 | Failure boundary | Required behavior |
 | --- | --- |
 | Before mutation | Cancel promptly, release lock, clean owned staging, resume writers and offer a fresh check. A transfer retry uses new staging. |
-| During swap or unit changes | Disable immediate termination. Show “Finishing a safe step”. Let the target complete or unwind in reverse and verify previous code, data, units and mount mode. |
-| Disconnect, crash or power loss | Show “Outcome unknown”. Reconnect to the same pin, inspect marker, boot ID, inventory and rescue status before any retry. Never resend install or reboot automatically. |
-| Partial state or failed rollback | Block activation and normal retry. Enter recovery with independent rescue status, sanitized evidence and reviewed repair/removal instructions. Do not depend on RAM rollback after power loss. Never auto-reset rescue counters. |
+| During swap or unit changes | Disable immediate termination. Show "Finishing a safe step". Let the target complete or unwind in reverse and verify previous code, data, units and mount mode. |
+| Disconnect, crash or power loss | Show "Outcome unknown". Reconnect to the same pin, inspect marker, boot ID, inventory and rescue status before any retry. Never resend install or reboot automatically. |
+| Partial state or failed rollback | Block activation and normal retry. Enter recovery with independent rescue status, sanitized evidence and reviewed repair/removal instructions. Do not depend on RAM rollback after power loss. |
 
-Keep a bounded in-memory event log. Allowlist phase, duration, error code and safe measurements before rendering or export. Suppress raw stdout/stderr, credentials, keys, VIN, addresses, identifiers, private paths, source tokens and stock content. Escape control characters. Offer preview and explicit local export only. Use bounded read-only diagnostics modeled on deploy.py status, rescue-status and diag. Treat remote output as untrusted. No automatic uploads.
+- Keep a bounded in-memory event log with allowlisted phase, duration, error code and safe measurements. Suppress raw stdout/stderr, credentials, keys, VIN, addresses, identifiers, private paths, source tokens and stock content.
 
 ## Verification and first use
 
-Before restart check deployed version and file hashes, service links, original root mount mode, preserved data and unchanged underlying stock. After a confirmed new boot ID require the pinned target, expected overlay mount, healthy daemon, guard and rescue watcher, clean rescue status and a valid state snapshot. Check unit-specific expected states for oneshot services. If offline or restart deferred, retain Pending. Ask the user to open Applications, launch Nactopus and return successfully. Record this as user confirmation separately from automated evidence.
-
-Walk through Store → refresh → inspect source and permissions → review dependency plan → confirm an optional package → configure and launch from My Apps → Back. Explain offline cache, updates, restart indicators and removal. Keep the [official raw feed](https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json). Its built-in `trusted_unsigned` policy is explicit trust, not cryptographic verification; signed sources still require actual signature verification and independently confirmed key fingerprints when independent verification is required. Never promote fixture indexes or static verified flags. Feed unavailability is separate from local installation health. The tour performs no package changes. Explain that uninstall deletes the entire manager tree.
+- **Before restart:** Check deployed version and file hashes, service links, original root mount mode, preserved data and unchanged underlying stock.
+- **After reboot:** Require a new boot ID, pinned target, expected overlay mount, healthy daemon, guard and rescue watcher, clean rescue status and a valid state snapshot. If offline or deferred, retain Pending.
+- **User confirmation:** Ask the user to open Applications, launch Nactopus and return. Record this separately from automated evidence.
+- **Guided tour:** Store → refresh → inspect source and permissions → review dependency plan → confirm an optional package → configure and launch from My Apps → Back. Keep the [official raw feed](https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json) (its built-in `trusted_unsigned` policy is explicit trust, not cryptographic verification).
 
 ## Native distribution and release gates
 
-Build on native runners from a protected reviewed tag. Pin actions by full commit, toolchains, helper runtime, dependencies and packaging tools by digest. Run unprivileged PR tests without signing secrets. Promote immutable tested artifacts by digest to isolated approval-gated signing jobs with short-lived credentials or managed signing keys. Record SBOM, notices, provenance and checksums. Compare two clean unsigned payload builds before timestamping. Verify final platform signatures and sign the final checksum manifest separately. Never include private signing keys, firmware, factory pages, device data or development fixtures.
+Build on native runners from a protected reviewed tag. Pin actions by full commit, toolchains, helper runtime, dependencies and packaging tools by digest. Promote immutable tested artifacts to isolated signing jobs; compare two clean unsigned payload builds before timestamping. Record SBOM, notices, provenance and checksums. Never bundle private signing keys, firmware, factory pages, device data or development fixtures.
 
-| Proposed first build | Packaging and proof |
+| Platform | Packaging and proof |
 | --- | --- |
-| Windows 11 x64 | Produce a per-user setup.exe with a pinned installer tool and a native GUI executable. Bundle helper and required runtime DLLs. Sign inner executables then setup with [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool), SHA-256 and RFC 3161 timestamp. Verify /pa /all on a clean machine. Test install, upgrade and desktop removal without touching the NAC. Signing cannot guarantee SmartScreen reputation. |
-| macOS Apple silicon | Assemble Nactopus.app with Info.plist, resources and embedded helper. Sign nested code inside out with Developer ID Application, hardened runtime, minimal entitlements and timestamp. Package the app and Applications shortcut in a signed DMG. Follow [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) using notarytool, staple and validate the DMG. Check codesign, Gatekeeper and offline launch after copying from a quarantined download. Publish the .app inside the DMG. Separately notarize and staple the app before packaging if also distributed alone. |
-| Linux x86-64 | Build against the oldest validated glibc baseline. Assemble an [AppDir](https://docs.appimage.org/reference/appdir.html) with AppRun, desktop entry, icon, private libraries and helper. Use pinned appimagetool to produce an executable AppImage. Provide detached signature verification and executable-bit instructions. Test FUSE and extracted execution, X11 and Wayland. Leave host GPU drivers to the OS. |
+| Windows 11 x64 | Per-user `setup.exe` with native GUI executable, bundled helper and runtime DLLs. Sign with [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) (SHA-256 + RFC 3161 timestamp). Verify `/pa /all` on a clean machine. |
+| macOS Apple silicon | Assemble `Nactopus Installer.app` with `Info.plist`, resources and embedded helper. Sign nested code inside out with Developer ID Application, hardened runtime and timestamp. Package in a signed DMG, [notarize](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) with `notarytool`, staple and validate. |
+| Linux x86-64 | Build against the oldest validated glibc baseline. Assemble an [AppDir](https://docs.appimage.org/reference/appdir.html) and produce an executable AppImage with pinned `appimagetool`. Provide detached signature verification and test X11 and Wayland. |
 
-Publish exact tested OS, GPU and architecture combinations only after real launch tests. No implied Intel Mac, Windows ARM, Linux ARM or headless support. Missing signing credentials, incompatible runtime redistribution, missing accessibility support or absent target evidence blocks the affected release. Require release-owner approval and anonymous verification of published bytes per FIRST_RELEASE.md.
+Publish exact tested OS, GPU and architecture combinations only after real launch tests. Require release-owner approval and anonymous verification of published bytes per [archive/FIRST_RELEASE.md](archive/FIRST_RELEASE.md).
 
 ## Acceptance matrix
 
 | Layer | Mandatory cases and pass condition |
 | --- | --- |
-| Controller and UI | Exercise every transition, stale messages, double clicks, Back, close, suspend and restart. Keyboard-only and screen-reader completion, 200% scaling, long translations, dark mode and denied permissions on each packaged OS. No clipped primary action or blocked UI thread. |
-| Connection fixtures | Empty, duplicate and spoofed advertisements, manual IPv4/IPv6, route change, wrong service, timeout, changed key, rejected credentials, non-root and unknown setup. Zero authentication before trust and zero writes before review. Seed secrets and assert none appear in logs, reports or receipts. |
-| Backend parity | Compare CLI and wizard inventories and generated bytes on identical fixtures. Reject altered release, wrong firmware/hardware, overlay-as-stock, insufficient space, unsupported signing, conflicting units and failed backup. Verify fresh refusal and preservation of all six paths on reinstall. |
-| Disposable emulator | Inject failure at every transfer, backup, swap, unit, remount and restart boundary. Reopen after interruption. Demonstrate exactly one commit, verified rollback or blocked recovery. Test rescue without daemon, backup restore, removal and unchanged stock. Run the full first-release suites, 30 launch cycles and one-hour soak. |
-| Physical and release | On each authorized stationary claimed configuration verify cold boot, touch, launcher, tour, offline use, rescue, reinstall and stock restoration. Test each signed desktop artifact on clean hosts without developer tools. Archive redacted measurements, versions, hashes and reviewer sign-off separately for fixtures, emulator and hardware. |
-
-Ship only when mandatory cases pass without skips, recovery instructions have been followed by a clean-room tester and every claimed platform has evidence. No live discovery, deployment, signing or hardware validation is implied by this specification.
+| Controller and UI | Every transition, stale messages, double clicks, Back, close, suspend and restart. Keyboard-only and screen-reader completion, 200% scaling, long translations, dark mode and denied permissions on each packaged OS. |
+| Connection fixtures | Empty, duplicate and spoofed advertisements, manual IPv4/IPv6, route change, wrong service, timeout, changed key, rejected credentials, non-root and unknown setup. Zero authentication before trust and zero writes before review. |
+| Backend parity | Compare CLI and wizard inventories and generated bytes on identical fixtures. Reject altered release, wrong firmware/hardware, overlay-as-stock, insufficient space, unsupported signing, conflicting units and failed backup. |
+| Disposable emulator | Inject failure at every transfer, backup, swap, unit, remount and restart boundary. Test rescue without daemon, backup restore, removal and unchanged stock. Run full suites, 30 launch cycles and one-hour soak. |
+| Physical and release | On each authorized stationary claimed configuration verify cold boot, touch, launcher, tour, offline use, rescue, reinstall and stock restoration. Test each signed desktop artifact on clean hosts. |
