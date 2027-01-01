@@ -969,12 +969,6 @@ impl InstallerApp {
                 )
                 .child(pill(
                     &p,
-                    format!("Key {} · {}", t.algorithm, t.fingerprint),
-                    p.text_secondary,
-                    p.bg_neutral_subtle,
-                ))
-                .child(pill(
-                    &p,
                     format!("Firmware {}", t.firmware),
                     p.text_secondary,
                     p.bg_neutral_subtle,
@@ -1306,44 +1300,60 @@ impl InstallerApp {
         let compact = window.viewport_size().width < px(860.);
         let troubleshooting = self.troubleshooting_active();
         let (title, subtitle) = self.screen_copy();
-        let header = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_4()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .id("step-heading")
-                            .test_support()
-                            .track_focus(&self.heading_focus)
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .aria_label(title.clone())
-                            .text_size(px(28.))
-                            .line_height(px(35.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .id("step-subtitle")
-                            .test_support()
-                            .text_size(px(14.))
-                            .line_height(px(21.))
-                            .text_color(p.text_secondary)
-                            .child(subtitle),
-                    ),
-            );
+        let has_hero = !troubleshooting && matches!(step, Step::Connect | Step::Finish);
+        let header = (!has_hero).then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_4()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .id("step-heading")
+                                .test_support()
+                                .track_focus(&self.heading_focus)
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .aria_label(title.clone())
+                                .text_size(px(28.))
+                                .line_height(px(35.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("step-subtitle")
+                                .test_support()
+                                .text_size(px(14.))
+                                .line_height(px(21.))
+                                .text_color(p.text_secondary)
+                                .child(subtitle),
+                        ),
+                )
+        });
         let body = if troubleshooting {
             steps::render_troubleshooting(self, p, window, cx)
         } else {
             steps::render_step(self, p, window, cx)
+        };
+        let content_body = if has_hero {
+            div()
+                .id("step-heading")
+                .test_support()
+                .track_focus(&self.heading_focus)
+                .role(Role::Heading)
+                .aria_level(1)
+                .aria_label(title.clone())
+                .child(body)
+                .into_any_element()
+        } else {
+            div().child(body).into_any_element()
         };
         div()
             .id(("content-scroll", step.index()))
@@ -1371,8 +1381,8 @@ impl InstallerApp {
                         24.
                     }))
                     .pb(px(16.))
-                    .child(header)
-                    .child(body)
+                    .when_some(header, |d, header| d.child(header))
+                    .child(content_body)
                     .with_animation(
                         ("enter-step", step.index()),
                         Animation::new(Duration::from_millis(if cx.reduce_motion() {
