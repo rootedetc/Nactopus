@@ -66,8 +66,8 @@ fi
 printf '\n=== summary ===\n'
 if [ "$FAIL" -eq 0 ]; then
     printf 'All mandatory host suites passed locally.\n'
-    printf 'Emulator/device/external evidence is not implied; see docs/RELEASE_EVIDENCE.md.\n'
+    printf 'Emulator/device/external evidence is not implied.\n'
     exit 0
 fi
-printf 'Mandatory host suites missing or failed. See output above and docs/RELEASE_EVIDENCE.md.\n' >&2
+printf 'Mandatory host suites missing or failed. See output above.\n' >&2
 exit 1

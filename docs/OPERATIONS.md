@@ -1,6 +1,6 @@
 # Operations: install, upgrade, recovery and removal
 
-This operator guide covers Nactopus on Wave 4 firmware `44.07.33.32`. Only host-local behavior has automated coverage in this checkout unless stated in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md). Confirm paths, permissions and boot ordering on target hardware before relying on them.
+This operator guide covers Nactopus on Wave 4 firmware `44.07.33.32`. Confirm paths, permissions and boot ordering on target hardware before relying on them.
 
 | Action | Command |
 | --- | --- |
@@ -56,7 +56,7 @@ Do not run `uninstall` as part of an upgrade: it removes `/opt/nactopus` entirel
 
 ## Recovery and safe mode
 
-For current host-local test results, emulator reports, and open evidence gaps, see [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) (which also tracks the 8 active README screenshots).
+For local test suites and acceptance checks, see [../tests/acceptance/README.md](../tests/acceptance/README.md).
 
 ### Preserve evidence before repair
 
@@ -100,7 +100,7 @@ Overlay removal rechecks checksums and unmounts in reverse manifest order. An un
 
 ### Remaining evidence gaps
 
-See [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) for the current evidence matrix, the 8 active README screenshots, and the emulator and physical-hardware recovery checks still required before claiming recovery on hardware.
+Recovery on physical NAC hardware has not been verified; test rescue and uninstall behavior on target hardware before relying on it.
 
 ## Removal and clean stock restoration
 

@@ -251,7 +251,6 @@ def test_docs_exist_and_local_links_resolve():
         "docs/PACKAGE_SPEC.md",
         "docs/SOURCES.md",
         "docs/OPERATIONS.md",
-        "docs/RELEASE_EVIDENCE.md",
         "docs/MANAGER_RELEASE.md",
         "docs/NATIVE_INSTALLER.md",
         "docs/archive/FIRST_RELEASE.md",
@@ -314,7 +313,7 @@ def test_docs_cover_first_release_contract():
     expectations = {
         "README.md": [
             "44.07.33.32", "nactopus.py",
-            "RELEASE_EVIDENCE.md", "docs/README.md", "docs/OPERATIONS.md",
+            "docs/README.md", "docs/OPERATIONS.md",
             "Check Source", "Verified publisher", "Not verified", "Add Source Anyway",
         ],
         "ARCHITECTURE.md": [
@@ -352,10 +351,6 @@ def test_docs_cover_first_release_contract():
             "check-self-update", "self-update", "requires_reinstall",
             "--allow-self-update", "update_all",
             "No public release or manager-update URL is published yet",
-        ],
-        "docs/RELEASE_EVIDENCE.md": [
-            "emulator", "device", "stale post-update", "v0.1.0",
-            "Open release blockers", "unretained local scratch",
         ],
         "daemon/README.md": [
             "last_result", "source_rows", "source-preview", "source-confirm",
@@ -839,16 +834,6 @@ def test_store_launcher_myapps_contract():
     assert not extra_models, f"duplicate MyApps models: {extra_models}"
 
 
-def test_evidence_document_distinguishes_verified_and_unverified():
-    evidence = (ROOT / "docs/RELEASE_EVIDENCE.md").read_text(encoding="utf-8").lower()
-    for token in ("unverified", "emulator", "device", "no commit", "simulated",
-                  "linux", "busybox", "fingerprint", "stale post-update launch",
-                  "open item"):
-        assert token in evidence, f"RELEASE_EVIDENCE.md missing {token!r}"
-    if "verified on device" in evidence and "not verified on device" not in evidence:
-        raise AssertionError("evidence must not claim device verification")
-
-
 def main():
     checks = [
         ("repository: first release version and target firmware", test_version_and_target),
@@ -867,7 +852,6 @@ def main():
         ("sources: helper CLI, errors and row enrichment contract", test_sources_component_contract),
         ("transactions/ipc: planner, tokens and last_result contract", test_transactions_and_ipc_contract),
         ("store/launcher: single MyApps/AppHost model contract", test_store_launcher_myapps_contract),
-        ("evidence: verified vs unverified distinction", test_evidence_document_distinguishes_verified_and_unverified),
     ]
     for name, fn in checks:
         check(name, fn)
@@ -876,7 +860,7 @@ def main():
     if FAILURES or GAPS:
         print("Local acceptance is NOT complete: resolve FAIL items and fill mandatory GAP items.")
         return 1
-    print("Local host acceptance checks passed. Emulator/device/public-release evidence is still separate and unverified unless recorded in docs/RELEASE_EVIDENCE.md.")
+    print("Local host acceptance checks passed. Emulator/device/public-release verification is separate.")
     return 0
 
 

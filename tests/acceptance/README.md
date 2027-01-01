@@ -21,7 +21,7 @@ Output uses three distinct statuses:
 
 ## Evidence boundaries
 
-- Host-local pass results are recorded in [docs/RELEASE_EVIDENCE.md](../../docs/RELEASE_EVIDENCE.md). They prove only what the commands exercised on this host environment (macOS, Python 3.x, host OpenSSL/jq/curl/bash, synthetic fixtures).
+- Host-local checks prove only what the commands exercised on the local host environment (Python 3.x, host OpenSSL/jq/curl/bash, synthetic fixtures).
 - Linux, target BusyBox 1.21.1/jq 1.7.1/curl/OpenSSL 1.0.2k behavior, real publisher signing custody, GitHub draft/public release flows, clean-room testing and physical NAC/vehicle runs are **unverified** unless separately recorded there with dates, environment and logs.
 - Emulator and device evidence must stay separate. The 2027-01-01 emulator reports are point-in-time Wave 4 `44.07.33.32` evidence, not physical or final-candidate proof. Their label-fit and stale post-update launch findings remain open; simulated inputs and local fixture keys must never be presented as trust, signature or hardware proof.
 - No public release or manager-update URL is published yet. Candidate commit/version/build hashes and reviewer sign-off are release-owner obligations; do not add fabricated sign-off or external verification claims.

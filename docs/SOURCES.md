@@ -155,7 +155,3 @@ IPC request shapes (full contract in [daemon/README.md](../daemon/README.md)):
 ```
 
 Results appear in `state.json` under `last_result` as `{id, ok, code, message, data}`. `sources.sh` owns row enrichment via `source_rows`.
-
-## Verification status
-
-See [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) for current verification results and open findings.

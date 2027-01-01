@@ -20,7 +20,6 @@ Start here to find the right guide for your role.
 
 ### Maintainers / Release owners
 - [Manager release guide](MANAGER_RELEASE.md) — cutting and publishing a Nactopus manager release
-- [Release evidence](RELEASE_EVIDENCE.md) — verification status and emulator vs. hardware caveats
 - [Native installer](NATIVE_INSTALLER.md) — native installer architecture and build details
 - [Architecture](../ARCHITECTURE.md) — overall system design and IPC boundaries
 - [System services](../system/README.md) — boot, overlay, and service integration
@@ -39,7 +38,6 @@ Start here to find the right guide for your role.
 | Building a package | [CREATING_PACKAGES.md](CREATING_PACKAGES.md) |
 | Hosting a package repo | [HOSTING_A_REPO.md](HOSTING_A_REPO.md) |
 | Cutting a manager release | [MANAGER_RELEASE.md](MANAGER_RELEASE.md) |
-| Release verification status | [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md) |
 | Desktop installer usage | [../desktop/README.md](../desktop/README.md) |
 | System architecture | [../ARCHITECTURE.md](../ARCHITECTURE.md) |
 | Version history | [../CHANGELOG.md](../CHANGELOG.md) |

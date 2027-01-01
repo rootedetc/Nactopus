@@ -1,6 +1,6 @@
 # Nactopus architecture
 
-Architecture contracts for Wave 4 `44.07.33.32`. Confirm the paths, IPC permissions, launcher placement and boot ordering on each supported build before deployment. Only `44.07.33.32` is the documented firmware target; host tests and emulator screenshots never establish vehicle compatibility. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for verified local evidence and open gaps.
+Architecture contracts for Wave 4 `44.07.33.32`. Confirm the paths, IPC permissions, launcher placement and boot ordering on each supported build before deployment. Only `44.07.33.32` is the documented firmware target; host tests and emulator screenshots never establish vehicle compatibility.
 
 ```mermaid
 flowchart TB
@@ -105,7 +105,7 @@ Model recovery on nac-garage's `garage/car/run/rescue.sh`. Keep the judge, watch
 
 ## Evidence boundaries
 
-Host-local tests and static UI checks do not establish vehicle compatibility, target Qt behavior, RAM/disk budgets or boot behavior. Emulator and device evidence must stay separate and label simulated inputs explicitly. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for the current evidence matrix and [tests/acceptance/README.md](tests/acceptance/README.md) for the local acceptance harness.
+Host-local tests and static UI checks do not establish vehicle compatibility, target Qt behavior, RAM/disk budgets or boot behavior. Emulator and device evidence must stay separate and label simulated inputs explicitly. See [tests/acceptance/README.md](tests/acceptance/README.md) for the local acceptance harness.
 
 ## Unverified Wave 2 observations to check on Wave 4
 
