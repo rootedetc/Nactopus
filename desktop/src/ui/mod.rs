@@ -638,22 +638,6 @@ impl InstallerApp {
                     .flex_col()
                     .gap_1()
                     .child(hint(p, "Nactopus by rootedetc"))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_1()
-                            .child(credit(
-                                "about-concept",
-                                "Installer concept by @daleanthony",
-                                "https://github.com/Omelnyk55/nac_unchained/issues/128",
-                            ))
-                            .child(credit(
-                                "about-flint",
-                                "Designed with Flint Design System",
-                                "https://flintsystem.design/",
-                            )),
-                    )
                     .child(hint(
                         p,
                         "Built with Rust, GPUI and Longbridge GPUI Kit. Icons by Lucide.",
@@ -882,8 +866,7 @@ impl InstallerApp {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
-                        .child(img(crest.clone()).size(px(26.)))
+                        .h(px(26.))
                         .child(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -1133,7 +1116,6 @@ impl InstallerApp {
                             cx.notify();
                         }))))
                 .child(Button::new("access-help").mt_3().ghost().label("What do I need?")
-                    .icon(IconName::ChevronRight)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.controller.dialog = Some(Dialog::AuthHelp);
                         this.apply_and_sync_pub(vec![], window, cx);

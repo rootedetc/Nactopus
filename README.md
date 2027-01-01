@@ -54,9 +54,18 @@ Build QML apps, utilities, and tweaks with `python3 tools/nactopus.py`, then pub
 
 A separate native installer is being developed for a stationary, user-owned NAC with existing authorized root SSH access.
 
-<p align="center">
-  <img src="docs/screenshots/installer-welcome.png" width="720" alt="Nactopus desktop installer welcome screen">
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/installer-welcome.png" alt="Nactopus desktop installer welcome screen"><br>
+      <sub>Welcome</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/installer-prepare.png" alt="Nactopus desktop installer prepare step"><br>
+      <sub>Prepare your NAC</sub>
+    </td>
+  </tr>
+</table>
 
 | Platform | Packaging target |
 | --- | --- |
