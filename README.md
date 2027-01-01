@@ -1,10 +1,18 @@
-<p align="center">
-  <img src="ui/assets/nactopus-logo.svg" width="144" height="144" alt="Nactopus octopus crest">
-</p>
+<div align="center">
+
+<img src="ui/assets/nactopus-logo.svg" width="128" height="128" alt="Nactopus octopus crest">
 
 # Nactopus
 
-A homebrew app store and package manager for PSA NAC head units.
+**A homebrew app store and package manager for PSA NAC head units.**<br>
+Browse, verify, install, and manage native Qt Quick apps and tweaks on Wave 4 firmware `44.07.33.32`.
+
+[![release](https://img.shields.io/github/v/release/rootedetc/Nactopus?label=release)](https://github.com/rootedetc/Nactopus/releases)
+[![license](https://img.shields.io/badge/license-MIT-brightgreen)](LICENSE)
+
+[Overview](#overview) · [Gallery](#interface-gallery) · [Developers](#for-developers) · [Installer](#desktop-installer) · [Docs](#more-documentation) · [Credits](#credits)
+
+</div>
 
 > **Early release.** Aiming to support all PSA NAC head units (all waves). Current emulator testing uses Wave 4 firmware `44.07.33.32`. Emulator results are not physical NAC results; vehicle installation and hardware compatibility remain unverified. See [VERSION](VERSION) and [CHANGELOG.md](CHANGELOG.md).
 
