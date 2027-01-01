@@ -927,6 +927,24 @@ impl Worker {
         }
         check_cancel(cancel)?;
 
+        if mode == InstallMode::Fresh {
+            let backup_dir = crate::controller::default_backup_dir();
+            backup::save_preinstall_snapshot(
+                &backup_dir,
+                &session.endpoint.display(),
+                session.identity.firmware.as_deref(),
+                expected_version,
+                &stock.stdout,
+            )
+            .map_err(|err| {
+                WorkerError::new(
+                    "snapshot_io_failed",
+                    format!("Could not save pre-install snapshot to this computer: {err}"),
+                    RetryClass::FreshCheckRequired,
+                )
+            })?;
+        }
+
         let scripts = self
             .helper
             .request(json!({

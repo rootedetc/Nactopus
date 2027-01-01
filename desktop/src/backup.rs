@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use zeroize::Zeroize;
 
@@ -513,6 +513,172 @@ pub fn verify_backup(
     Ok(info)
 }
 
+pub const PREINSTALL_SNAPSHOT_FORMAT: &str = "nactopus-preinstall-snapshot-v1";
+pub const STOCK_QML_FILENAME: &str = "INTERNET_0006SkinLogic.qml";
+pub const STOCK_QML_SHA256_FILENAME: &str = "INTERNET_0006SkinLogic.qml.sha256";
+pub const SNAPSHOT_METADATA_FILENAME: &str = "metadata.json";
+pub const UNINSTALL_SCRIPT_FILENAME: &str = "uninstall.sh";
+
+pub const NACTOPUS_SYSTEMD_UNITS: [&str; 5] = [
+    "/etc/systemd/system/nactopusd.service",
+    "/etc/systemd/system/nactopus-guard.service",
+    "/etc/systemd/system/nactopus-overlay.service",
+    "/etc/systemd/system/nactopus-rescue-watch.service",
+    "/etc/systemd/system/nactopus-rescue.service",
+];
+
+const UNINSTALL_SCRIPT_BYTES: &[u8] = include_bytes!("../../system/uninstall.sh");
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreInstallSnapshotMeta {
+    pub format: String,
+    pub target: String,
+    pub firmware: Option<String>,
+    pub created_unix: u64,
+    pub nactopus_version: String,
+    pub stock_file: String,
+    pub stock_sha256: String,
+    pub systemd_units: Vec<String>,
+}
+
+/// Sanitize a target address into a safe folder-name component.
+pub fn snapshot_target_tag(target: &str) -> String {
+    let mut tag = String::new();
+    let mut last_dash = true;
+    for ch in target.chars() {
+        if ch.is_ascii_alphanumeric() {
+            tag.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            tag.push('-');
+            last_dash = true;
+        }
+    }
+    let tag = tag.trim_end_matches('-').to_string();
+    if tag.is_empty() { "nac".into() } else { tag }
+}
+
+fn write_private_file(path: &Path, bytes: &[u8], executable: bool) -> Result<(), BackupError> {
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(if executable { 0o700 } else { 0o600 });
+    }
+    #[cfg(not(unix))]
+    let _ = executable;
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Write a lightweight pre-install snapshot atomically to `snapshot_dir` with
+/// mode 0700 on Unix. Never overwrites an existing snapshot directory.
+pub fn write_preinstall_snapshot(
+    snapshot_dir: &Path,
+    target: &str,
+    firmware: Option<&str>,
+    nactopus_version: &str,
+    stock_qml: &[u8],
+) -> Result<PreInstallSnapshotMeta, BackupError> {
+    if snapshot_dir.exists() {
+        return Err(BackupError::Io("snapshot directory already exists".into()));
+    }
+    let parent = snapshot_dir
+        .parent()
+        .ok_or_else(|| BackupError::Io("snapshot directory has no parent".into()))?;
+    fs::create_dir_all(parent)?;
+    let dir_name = snapshot_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("preinstall");
+    let tmp_dir = parent.join(format!(".{dir_name}.tmp.{}", std::process::id()));
+    if tmp_dir.exists() {
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+    fs::create_dir(&tmp_dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp_dir, fs::Permissions::from_mode(0o700));
+    }
+
+    let stock_sha256 = hex::encode(Sha256::digest(stock_qml));
+    let meta = PreInstallSnapshotMeta {
+        format: PREINSTALL_SNAPSHOT_FORMAT.into(),
+        target: target.to_string(),
+        firmware: firmware.map(str::to_string),
+        created_unix: now_unix(),
+        nactopus_version: nactopus_version.to_string(),
+        stock_file: STOCK_QML_FILENAME.into(),
+        stock_sha256: stock_sha256.clone(),
+        systemd_units: NACTOPUS_SYSTEMD_UNITS
+            .iter()
+            .map(|u| (*u).to_string())
+            .collect(),
+    };
+
+    let write_all_files = || -> Result<(), BackupError> {
+        write_private_file(&tmp_dir.join(STOCK_QML_FILENAME), stock_qml, false)?;
+        let sha_line = format!("{stock_sha256}  {STOCK_QML_FILENAME}\n");
+        write_private_file(
+            &tmp_dir.join(STOCK_QML_SHA256_FILENAME),
+            sha_line.as_bytes(),
+            false,
+        )?;
+        let meta_json = serde_json::to_vec_pretty(&meta)
+            .map_err(|e| BackupError::Io(format!("metadata serialize failed: {e}")))?;
+        write_private_file(&tmp_dir.join(SNAPSHOT_METADATA_FILENAME), &meta_json, false)?;
+        write_private_file(
+            &tmp_dir.join(UNINSTALL_SCRIPT_FILENAME),
+            UNINSTALL_SCRIPT_BYTES,
+            true,
+        )?;
+        Ok(())
+    };
+
+    if let Err(err) = write_all_files() {
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return Err(err);
+    }
+    if snapshot_dir.exists() {
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return Err(BackupError::Io("snapshot directory already exists".into()));
+    }
+    if let Err(err) = fs::rename(&tmp_dir, snapshot_dir) {
+        let _ = fs::remove_dir_all(&tmp_dir);
+        return Err(BackupError::from(err));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(snapshot_dir, fs::Permissions::from_mode(0o700));
+    }
+    Ok(meta)
+}
+
+/// Save a pre-install snapshot under `base_dir/preinstall-<target_tag>-<unix_ts>`.
+pub fn save_preinstall_snapshot(
+    base_dir: &Path,
+    target: &str,
+    firmware: Option<&str>,
+    nactopus_version: &str,
+    stock_qml: &[u8],
+) -> Result<(PathBuf, PreInstallSnapshotMeta), BackupError> {
+    let tag = snapshot_target_tag(target);
+    let snapshot_dir = base_dir.join(format!("preinstall-{tag}-{}", now_unix()));
+    let meta = write_preinstall_snapshot(
+        &snapshot_dir,
+        target,
+        firmware,
+        nactopus_version,
+        stock_qml,
+    )?;
+    Ok((snapshot_dir, meta))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -604,5 +770,61 @@ mod tests {
         let dest = dir.path().join("backup.nacback");
         fs::write(&dest, b"already here").unwrap();
         assert!(seal_backup(&sample_tar(), "correct horse battery", &"c".repeat(64), &dest).is_err());
+    }
+
+    #[test]
+    fn preinstall_snapshot_writes_expected_files_and_refuses_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let snap_dir = dir.path().join("preinstall-192-168-4-2-1700000000");
+        let stock = b"import QtQuick 2.0\nItem { id: root }\n";
+        let expected_sha = hex::encode(Sha256::digest(stock));
+
+        let meta = write_preinstall_snapshot(
+            &snap_dir,
+            "192.168.4.2:22",
+            Some("44.07.33.32"),
+            "0.1.0",
+            stock,
+        )
+        .unwrap();
+
+        assert_eq!(meta.format, PREINSTALL_SNAPSHOT_FORMAT);
+        assert_eq!(meta.target, "192.168.4.2:22");
+        assert_eq!(meta.firmware.as_deref(), Some("44.07.33.32"));
+        assert_eq!(meta.nactopus_version, "0.1.0");
+        assert_eq!(meta.stock_sha256, expected_sha);
+        assert_eq!(meta.systemd_units.len(), NACTOPUS_SYSTEMD_UNITS.len());
+
+        assert_eq!(fs::read(snap_dir.join(STOCK_QML_FILENAME)).unwrap(), stock);
+        let sha_text = fs::read_to_string(snap_dir.join(STOCK_QML_SHA256_FILENAME)).unwrap();
+        assert_eq!(sha_text, format!("{expected_sha}  {STOCK_QML_FILENAME}\n"));
+
+        let parsed_meta: PreInstallSnapshotMeta =
+            serde_json::from_slice(&fs::read(snap_dir.join(SNAPSHOT_METADATA_FILENAME)).unwrap())
+                .unwrap();
+        assert_eq!(parsed_meta, meta);
+
+        let uninstall = fs::read(snap_dir.join(UNINSTALL_SCRIPT_FILENAME)).unwrap();
+        assert!(uninstall.starts_with(b"#!/bin/sh"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&snap_dir).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+        }
+
+        // Refuses to overwrite an existing snapshot directory.
+        assert!(write_preinstall_snapshot(
+            &snap_dir,
+            "192.168.4.2:22",
+            Some("44.07.33.32"),
+            "0.1.0",
+            b"different",
+        )
+        .is_err());
+        assert_eq!(fs::read(snap_dir.join(STOCK_QML_FILENAME)).unwrap(), stock);
     }
 }

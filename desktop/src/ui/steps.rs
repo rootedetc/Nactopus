@@ -713,7 +713,7 @@ fn render_connect(
             if let Some(key) = &host_key {
                 col = col.child(body(
                     p,
-                    "Compare this fingerprint with the one shown on the NAC or in your saved note. No password or key has been sent.",
+                    "This is the SSH host key for your NAC. Trust it on first connection (or compare it with your SSH setup note if you have one). No password or key has been sent.",
                 ));
                 col = col.child(
                     card(p)
