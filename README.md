@@ -105,7 +105,7 @@ Nactopus builds on research, tools, and patterns from the PSA NAC community and 
 - **[nachmi](https://github.com/RWL-Dittrich/nachmi)** by RWL-Dittrich — showed that custom native pages are possible on PSA NAC.
 - **[psa-nac-toolbox](https://github.com/morcibacsi/psa-nac-toolbox)** by morcibacsi — reference for interacting with NAC services, opening custom screens, backups, and SSH tooling.
 - **[PSA-RE](https://github.com/prototux/PSA-RE)** by prototux and contributors (Apache 2.0) — PSA electronics architecture and message reverse engineering.
-- **[nac_unchained](https://github.com/Omelnyk55/nac_unchained)** by Omelnyk55 — NAC add-on and modding ecosystem reference.
+- **[nac_unchained](https://github.com/Omelnyk55/nac_unchained)** by Omelnyk55 — NAC add-on and modding ecosystem reference, including **[@daleanthony's installer concept (issue #128)](https://github.com/Omelnyk55/nac_unchained/issues/128)** used as UI inspiration for Nactopus Installer.
 - **[AugmentedNacWave4](https://github.com/smeukinou/AugmentedNacWave4)** by smeukinou — Wave 4 enhancement research.
 - **Third-party libraries and runtime dependencies** — Rust, GPUI, Longbridge GPUI Kit, Lucide icons, [`jq`](https://github.com/jqlang/jq), static [`curl`](https://github.com/moparisthebest/static-curl), and the Mozilla CA bundle from [curl.se](https://curl.se/docs/caextract.html). See [desktop/THIRD_PARTY_NOTICES.md](desktop/THIRD_PARTY_NOTICES.md) for the full notices.
 
