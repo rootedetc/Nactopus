@@ -145,7 +145,7 @@ impl Default for ConnectState {
             probe_run_id: None,
             host_key: None,
             pinned_key: None,
-            auth_choice: None,
+            auth_choice: Some(AuthChoice::Password),
             auth_error: None,
             error: None,
             identity: None,

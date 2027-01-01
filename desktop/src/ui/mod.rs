@@ -1158,7 +1158,7 @@ impl InstallerApp {
                 ),
                 ConnectPhase::AwaitingCredentials => (
                     "Sign in to your NAC".into(),
-                    "Choose how to sign in to your NAC.".into(),
+                    "Enter the root password for your NAC.".into(),
                 ),
                 ConnectPhase::Authenticating => (
                     "Signing in…".into(),
@@ -2165,6 +2165,9 @@ impl InstallerApp {
     // ------------------------------------------------------------------
 
     pub(crate) fn submit_credentials(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.controller.connect.auth_choice.is_none() {
+            self.controller.set_connect_auth_choice(AuthChoice::Password);
+        }
         let mut auth = self.controller.connect.auth_choice.clone();
         if matches!(auth, Some(AuthChoice::KeyFile { .. })) {
             let path = self.key_path_input.read(cx).value().to_string();

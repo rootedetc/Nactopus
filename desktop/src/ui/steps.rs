@@ -704,206 +704,34 @@ fn render_connect(
 
     match phase {
         ConnectPhase::AwaitingCredentials => {
-            let auth = app.controller.connect.auth_choice.clone();
-            let identities = app.controller.connect.agent_identities.clone();
             let auth_error = app.controller.connect.auth_error.clone();
-            let selected_auth = match &auth {
-                Some(AuthChoice::Agent { .. }) => Some(0),
-                Some(AuthChoice::KeyFile { .. }) => Some(1),
-                Some(AuthChoice::Password) => Some(2),
-                None => None,
-            };
-            let auth_group = RadioGroup::vertical("auth-method-group")
-                .selected_index(selected_auth)
-                .on_change(cx.listener(move |this, index, window, cx| {
-                    let needs_identities = *index == 0
-                        && this.controller.connect.agent_identities.is_empty();
-                    let choice = match index {
-                        0 => AuthChoice::Agent {
-                            identity: this
-                                .controller
-                                .connect
-                                .agent_identities
-                                .first()
-                                .map(|identity| identity.fingerprint.clone())
-                                .unwrap_or_default(),
-                        },
-                        1 => AuthChoice::KeyFile {
-                            path: this.key_path_input.read(cx).value().to_string(),
-                        },
-                        _ => AuthChoice::Password,
-                    };
-                    this.controller.set_connect_auth_choice(choice);
-                    let effects = if needs_identities {
-                        this.controller.list_agent_identities()
-                    } else {
-                        vec![]
-                    };
-                    this.apply_and_sync_pub(effects, window, cx);
-                }))
-                .child(
-                    Radio::new("auth-method-agent")
-                        .label("SSH agent")
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(if selected_auth == Some(0) {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                })
-                                .child("Use a key already loaded in your SSH agent."),
-                        ),
-                )
-                .child(
-                    Radio::new("auth-method-key-file")
-                        .label("Private key file")
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(if selected_auth == Some(1) {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                })
-                                .child("Choose a private key file on this computer."),
-                        ),
-                )
-                .child(
-                    Radio::new("auth-method-password")
-                        .label("Password for this session")
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .text_color(if selected_auth == Some(2) {
-                                    p.text_primary
-                                } else {
-                                    p.text_secondary
-                                })
-                                .child("Forgotten when you close the installer."),
-                        ),
-                );
             let mut auth_card = card(p)
                 .w_full()
                 .p(px(16.))
                 .gap_3()
-                .child(section_heading(p, "Sign-in method"))
-                .child(body(
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.text_secondary)
+                                .child("Root password"),
+                        )
+                        .child(
+                            Input::new(&app.password_input)
+                                .id("ssh-password-input")
+                                .aria_label("Root password, session only")
+                                .mask_toggle(),
+                        ),
+                )
+                .child(hint(
                     p,
-                    "Choose how to log in. Your password is used for this session only.",
-                ))
-                .child(auth_group);
-            let is_keyfile = matches!(auth, Some(AuthChoice::KeyFile { .. }));
-            let is_password = matches!(auth, Some(AuthChoice::Password));
-            if is_keyfile {
-                auth_card = auth_card
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.text_secondary)
-                                    .child("Private key path"),
-                            )
-                            .child(
-                                Input::new(&app.key_path_input)
-                                    .id("key-path-input")
-                                    .aria_label("Private key file path"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.text_secondary)
-                                    .child("Passphrase (if encrypted)"),
-                            )
-                            .child(
-                                Input::new(&app.password_input)
-                                    .id("key-passphrase-input")
-                                    .aria_label("Private key passphrase")
-                                    .mask_toggle(),
-                            ),
-                    );
-            } else if is_password {
-                auth_card = auth_card
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(p.text_secondary)
-                                    .child("Root SSH password"),
-                            )
-                            .child(
-                                Input::new(&app.password_input)
-                                    .id("ssh-password-input")
-                                    .aria_label("SSH password, session only")
-                                    .mask_toggle(),
-                            ),
-                    )
-                    .child(hint(p, "Used for this session only — never saved to disk."));
-            } else {
-                let selected_identity = match &auth {
-                    Some(AuthChoice::Agent { identity }) => Some(identity.as_str()),
-                    _ => None,
-                };
-                auth_card = auth_card.child(
-                    div().flex().items_center().gap_2().child(
-                        Button::new("agent-refresh")
-                            .secondary()
-                            .label("List agent keys")
-                            .small()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let effects = this.controller.list_agent_identities();
-                                this.apply_and_sync_pub(effects, window, cx);
-                            })),
-                    ),
-                );
-                if identities.is_empty() {
-                    auth_card = auth_card.child(hint(p, "No SSH agent keys loaded yet."));
-                } else {
-                    auth_card = auth_card.child(div().flex().flex_col().gap_2().children(
-                        identities.iter().map(|id| {
-                            let selected = selected_identity == Some(id.fingerprint.as_str());
-                            let label = format!(
-                                "{} · {}",
-                                id.algorithm,
-                                if id.comment.is_empty() {
-                                    id.fingerprint.clone()
-                                } else {
-                                    id.comment.clone()
-                                }
-                            );
-                            let fp = id.fingerprint.clone();
-                            let mut b = Button::new(format!("agent-id-{}", id.fingerprint))
-                                .label(label)
-                                .small()
-                                .h(px(30.));
-                            b = if selected { b.primary() } else { b.secondary() };
-                            b.on_click(cx.listener(move |this, _, window, cx| {
-                                this.controller.set_connect_auth_choice(AuthChoice::Agent {
-                                    identity: fp.clone(),
-                                });
-                                this.after_change_pub(window, cx);
-                            }))
-                        }),
-                    ));
-                }
-            }
+                    "Enter the root password for your NAC. Used for this session only — never saved to disk.",
+                ));
             if let Some(err) = &auth_error {
                 auth_card = auth_card.child(notice_box(
                     p,
@@ -918,10 +746,6 @@ fn render_connect(
                 ));
             }
             col = col.child(auth_card);
-            col = col.child(hint(
-                p,
-                "Setup status: Unknown until sign-in completes. Documented access evidence and your own report stay separate, and Unknown does not block installation.",
-            ));
         }
         ConnectPhase::HostKeyChanged => {
             col = col.child(notice_box(
