@@ -15,7 +15,7 @@
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSHumanReadableCopyright</key><string>Nactopus. Designed with Flint Design System; adapted from @daleanthony's NAC Unchained concept (issue #128). Not affiliated with Stellantis or PSA.</string>
+    <key>NSHumanReadableCopyright</key><string>Nactopus. Not affiliated with Stellantis or PSA.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

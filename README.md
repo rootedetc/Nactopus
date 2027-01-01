@@ -74,7 +74,6 @@ Nactopus builds on ideas, research, and patterns from these projects and people:
 
 - **[nac-garage](https://github.com/bogdancraciun67/nac-garage)** — the Applications menu overlay, boot rescue and recovery approach, deployment conventions, and native UiKit/ambiance interface patterns.
 - **[nactwin](https://github.com/lloesche/nactwin)** — Wave 2 NAC research and boot, connectivity, and compatibility observations. These are reference notes; Wave 4 emulator evidence is recorded separately and physical behavior remains unverified.
-- **[Flint Design System](https://flintsystem.design/)** and **[@daleanthony / NAC Unchained issue #128](https://github.com/Omelnyk55/nac_unchained/issues/128)** — the desktop installer's visual language and layout reference.
 - **Third-party libraries and tools** — Rust, GPUI, Longbridge GPUI Kit, Lucide icons, and the static `curl`, `jq`, and CA bundle runtime dependencies. See [desktop/THIRD_PARTY_NOTICES.md](desktop/THIRD_PARTY_NOTICES.md) for the full notices.
 
 ## License

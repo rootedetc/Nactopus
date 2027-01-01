@@ -12,7 +12,7 @@ All notable changes to Nactopus are documented in this file.
 - **Native in-car `UiKit 1.0` UI:** Dedicated **Applications › Nactopus** tab (`Tab.contentUrl` + `TabView.switchToTab`), Store, My Apps launcher (`AppHost`), Package Details with on-demand screenshots, Installed/Manage, Sources with compact verification badges and sync details sheet, Settings, Search keyboard, and once-per-boot update prompt.
 - **Store self-updates & fail-closed upgrade handling:** `tools/build_release.py` with `VERSION` + `CHANGELOG.md` single source of truth, `requires_reinstall` / `REINSTALL_REQUIRED.txt` guard, atomic swap with RAM rollback, and daemon re-exec.
 - **Developer SDK & GitHub Action:** `tools/nactopus.py`, `tools/publish.py`, and reusable `action.yml` for keyless or signed multi-package GitHub Release publishing.
-- **Native desktop installer:** Rust + GPUI desktop installer (`desktop/`) with Flint-inspired 960×556 UI, discovery, SSH checks, deployment, backup/recovery, and macOS/Windows/Linux packaging.
+- **Native desktop installer:** Rust + GPUI desktop installer (`desktop/`) with 960×556 UI, discovery, SSH checks, deployment, backup/recovery, and macOS/Windows/Linux packaging.
 - **Boot-loop rescue & BusyBox/ARMv7 hardening:** Systemd rescue/guard/overlay services, static ARMv7 `jq-1.7.1` + `curl` + Mozilla `ca-bundle.crt`, POSIX `find_cmd`/`has_cmd` (zero `command -v`), `hexdump`/portable `od` media validation, and `/proc` process-tree fallbacks.
 
 ### Fixed
