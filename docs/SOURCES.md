@@ -5,7 +5,7 @@
 2. Enter `owner/repo` or an HTTPS catalog URL and tap **Check Source**.
 3. Review the status: tap **Add Source** (verified), **Add Source Anyway** / **Approve Anyway** (explicit unsigned trust), or **Back** (cancel).
 
-This guide covers adding sources, the curated directory, publisher keys, signature verification, cache behavior, and troubleshooting in **Nactopus 0.1.0**. The documented emulator target is Wave 4 `44.07.33.32`; it is not a physical-device compatibility claim.
+This guide covers adding sources, the curated directory, publisher keys, signature verification, cache behavior, and troubleshooting in **Nactopus**. The documented emulator target is Wave 4 `44.07.33.32`; it is not a physical-device compatibility claim.
 
 ## Built-in default sources
 
@@ -14,7 +14,7 @@ This guide covers adding sources, the curated directory, publisher keys, signatu
 | `nactopus` | **Nactopus** | `https://github.com/rootedetc/Nactopus/releases/latest/download/nactopus-release.json` | Non-removable manager/self-update source (`kind: "self_update"`). Separate from package publisher trust. |
 | `official` | **Nactopus Demo Source** | `https://raw.githubusercontent.com/rootedetc/nactopus-demo-source/main/index.json` | Removable official demo/showcase repository bundled as `trusted_unsigned: true` (works without a publisher key; not cryptographic verification). |
 
-Manager self-updates fail closed without a provisioned pin and valid signature, and default to `requires_reinstall: true`; see [OPERATIONS.md](OPERATIONS.md#reinstall-and-manager-updates-010).
+Manager self-updates fail closed without a provisioned pin and valid signature, and default to `requires_reinstall: true`; see [OPERATIONS.md](OPERATIONS.md#reinstall-and-manager-updates).
 
 ## Trust levels
 

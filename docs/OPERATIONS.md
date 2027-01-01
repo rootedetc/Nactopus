@@ -1,6 +1,6 @@
 # Operations: install, upgrade, recovery and removal
 
-This operator guide covers Nactopus 0.1.0 on Wave 4 firmware `44.07.33.32`. Only host-local behavior has automated coverage in this checkout unless stated in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md). Confirm paths, permissions and boot ordering on target hardware before relying on them.
+This operator guide covers Nactopus on Wave 4 firmware `44.07.33.32`. Only host-local behavior has automated coverage in this checkout unless stated in [RELEASE_EVIDENCE.md](RELEASE_EVIDENCE.md). Confirm paths, permissions and boot ordering on target hardware before relying on them.
 
 | Action | Command |
 | --- | --- |
@@ -23,7 +23,7 @@ python3 tools/deploy.py setup --host 192.168.4.2 --reboot
 
 The full distribution deploys `daemon/nactopusd.sh`, `daemon/nactopus-pkg.sh`, `daemon/sources.sh`, `daemon/resolve.jq`, `ui/`, `pages/`, `system/`, `etc/keys`, `etc/sources.json`, `etc/nactopus.conf`, `VERSION`, and optional dependencies/CA bundle. Never copy `repo/index.json` to NAND as a live feed; it contains display fixtures only. Before relying on signing, system probes target capabilities and rejects unsupported signature verification rather than silently downgrading.
 
-## Reinstall and manager updates (0.1.0)
+## Reinstall and manager updates
 
 `check-self-update` checks the separate `nactopus-release.json` manager manifest, and `self-update` requests a direct manager update. **No public release or manager-update URL is published yet.** The configured default endpoint can therefore report no update or a download failure; that is not evidence of a published update or a verified release. Both commands fail closed: they require a readable provisioned pin (`etc/self-update.pub`, `etc/keys/nactopus.pub` or `etc/publisher.pub`) and a valid detached OpenSSL signature on the manifest, and refuse before the release archive is downloaded or any installation file changes when the pin is missing or the signature is bad/missing.
 
@@ -34,7 +34,7 @@ Only a release certified not to need page/overlay migration may be built with th
 ### Required reinstall procedure
 
 1. Optionally back up `/opt/nactopus/packages`, `config`, `etc/sources.json`, `etc/keys`, `etc/nactopus.conf` and `state` to off-device storage as a precaution. An encrypted desktop backup is not yet a verified restore procedure.
-2. From the 0.1.0 checkout run the explicit reinstall path:
+2. From the checkout run the explicit reinstall path:
 
    ```sh
    python3 tools/deploy.py install stock --reinstall --reboot

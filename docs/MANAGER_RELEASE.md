@@ -34,9 +34,8 @@ generated pages and system overlays are outside the in-place archive.
    [../.github/workflows/desktop.yml](../.github/workflows/desktop.yml)) contain
    the pinned key and satisfy the release gates in
    [archive/FIRST_RELEASE.md](archive/FIRST_RELEASE.md). Prepare one draft on
-   rootedetc/Nactopus at the reviewed commit with tag `v0.1.0` (note: tag
-   `v0.1.0` already exists at `c13f143`, so the build tag and commit must
-   match; use the matching tag for future versions). Include the full
+   rootedetc/Nactopus at the reviewed commit with tag `v<VERSION>` (matching
+   `VERSION` and the reviewed commit). Include the full
    installers and all three files from the verified directory, retaining their
    names. The update tarball alone cannot install the manager.
 2. Download the three draft assets and compare them byte for byte with the

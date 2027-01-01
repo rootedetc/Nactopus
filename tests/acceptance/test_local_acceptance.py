@@ -313,7 +313,7 @@ def test_screenshots_and_readme_gallery_labels():
 def test_docs_cover_first_release_contract():
     expectations = {
         "README.md": [
-            "0.1.0", "44.07.33.32", "nactopus.py",
+            "44.07.33.32", "nactopus.py",
             "RELEASE_EVIDENCE.md", "docs/README.md", "docs/OPERATIONS.md",
             "Check Source", "Verified publisher", "Not verified", "Add Source Anyway",
         ],

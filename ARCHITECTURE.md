@@ -1,6 +1,6 @@
 # Nactopus architecture
 
-`v0.1.0` contracts for Wave 4 `44.07.33.32`. Confirm the paths, IPC permissions, launcher placement and boot ordering on each supported build before deployment. Only `44.07.33.32` is the documented firmware target; host tests and emulator screenshots never establish vehicle compatibility. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for verified local evidence and open gaps.
+Architecture contracts for Wave 4 `44.07.33.32`. Confirm the paths, IPC permissions, launcher placement and boot ordering on each supported build before deployment. Only `44.07.33.32` is the documented firmware target; host tests and emulator screenshots never establish vehicle compatibility. See [docs/RELEASE_EVIDENCE.md](docs/RELEASE_EVIDENCE.md) for verified local evidence and open gaps.
 
 ```text
 Applications › Nactopus (default --tile tab; optional --tile connectivity | --tile vehicle)
@@ -19,7 +19,7 @@ Applications › Nactopus (default --tile tab; optional --tile connectivity | --
 
 ## Minimal storage use
 
-To protect head-unit NAND endurance and free space, Nactopus 0.1.0 keeps **no manual version rollback, no persistent backup snapshots (`/opt/nactopus/backups` removed), and no log files on NAND**.
+To protect head-unit NAND endurance and free space, Nactopus keeps **no manual version rollback, no persistent backup snapshots (`/opt/nactopus/backups` removed), and no log files on NAND**.
 
 - **Persistent on NAND (`/opt/nactopus`)**: `VERSION`, `system/`, `daemon/`, `ui/`, `pages/`, `etc/sources.json`, `etc/nactopus.conf`, `etc/ca-bundle.crt`, optional `etc/keys/*`, `bin/curl`, `bin/jq`, `firmware`, `wave`, `state/` (rescue markers only), `config/` (package settings JSON), and `packages/` (installed packages).
 - **Volatile in RAM tmpfs (`/tmp/nactopus`)**: source caches (`/tmp/nactopus/cache/sources`), source sync status (`/tmp/nactopus/sources-status.json`), merged catalog (`/tmp/nactopus/cache/index.json`), staging (`/tmp/nactopus/stage/*`), temporary hook config copies, install queue and live progress (`queue.json`, `progress.json`), boot-check markers (`boot-update-checked`, `update-prompt-dismissed`), and LRU-capped on-demand screenshots/icons (`/tmp/nactopus/img/`, max 2 MB/file, cap 8 files).

@@ -1,6 +1,6 @@
 # Nactopus desktop installer
 
-**Implemented in `desktop/` • manager 0.1.0 • Wave 4 firmware 44.07.33.32 • unsigned alpha (unverified on physical hardware)**
+**Implemented in `desktop/` • version tracked in `VERSION` / `desktop/Cargo.toml` • Wave 4 firmware 44.07.33.32 • unsigned alpha (unverified on physical hardware)**
 
 The wizard installs the manager on one stationary, user-owned NAC with existing authorized root SSH. It runs locally as a standard desktop user, never provisions access or changes firmware, and includes no account, telemetry, background discovery, remote service or automatic reboot.
 
