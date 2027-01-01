@@ -92,7 +92,7 @@ See [SOURCES.md](SOURCES.md) for the full source/trust workflow and error troubl
 
 ## Self-update releases (`nactopus-release.json`)
 
-Manager self-update releases are separate from package catalogs. See [MANAGER_RELEASE.md](MANAGER_RELEASE.md) for the release workflow (`tools/build_release.py`) and [PACKAGE_SPEC.md](PACKAGE_SPEC.md#store-self-update-manifest-nactopus-releasejson) for the `nactopus-release.json` manifest contract.
+Manager self-update releases are separate from package catalogs (built with `tools/build_release.py`). See [PACKAGE_SPEC.md](PACKAGE_SPEC.md#store-self-update-manifest-nactopus-releasejson) for the `nactopus-release.json` manifest contract.
 
 ## Appendix: Legacy raw `index.json` workflow
 

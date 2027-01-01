@@ -251,7 +251,6 @@ def test_docs_exist_and_local_links_resolve():
         "docs/PACKAGE_SPEC.md",
         "docs/SOURCES.md",
         "docs/OPERATIONS.md",
-        "docs/MANAGER_RELEASE.md",
         "docs/NATIVE_INSTALLER.md",
         "docs/archive/FIRST_RELEASE.md",
         "tests/acceptance/README.md",
@@ -336,7 +335,7 @@ def test_docs_cover_first_release_contract():
             "SHA256SUMS", "contents: write", "protected `release` environment",
             "existing release", "Check Source", "Verified publisher",
             "Not verified", "Add Source Anyway", "Approve Anyway", "Advanced",
-            "self-update", "PACKAGE_SPEC.md", "MANAGER_RELEASE.md",
+            "self-update", "PACKAGE_SPEC.md",
         ],
         "docs/SOURCES.md": [
             "owner/repo", "releases/latest/download/nactopus.json", "publisher.pub",
