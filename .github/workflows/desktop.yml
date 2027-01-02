@@ -436,7 +436,8 @@ jobs:
           else
             jq -e --arg url "$BASE_URL/$ARCHIVE" --arg version "$VERSION" \
               '.version == $version and .url == $url and .requires_reinstall == true' "$MANIFEST" >/dev/null
-            tar -tzf "$WORK_DIR/a/$ARCHIVE" | grep -qx REINSTALL_REQUIRED.txt
+            tar -tzf "$WORK_DIR/a/$ARCHIVE" > "$WORK_DIR/entries.txt"
+            grep -qx REINSTALL_REQUIRED.txt "$WORK_DIR/entries.txt"
             sh tests/test_manager_assets.sh "$WORK_DIR/a"
           fi
 
