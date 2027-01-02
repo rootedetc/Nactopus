@@ -491,7 +491,9 @@ cp "$TEST_TMP/pub-b.pem" "$FIXTURES/bind/publisher.pub"
 openssl dgst -sha256 -sign "$TEST_TMP/key-b.pem" -out "$FIXTURES/bind/nactopus.json.sig" "$FIXTURES/bind/nactopus.json"
 prev=$(run_src source-preview https://mock.local/bind/nactopus.json)
 TOKEN=$(printf '%s' "$prev" | jq -r '.data.preview_token')
-stale=$(NACTOPUS_BOOT_ID=other-boot run_src source-confirm https://mock.local/bind/nactopus.json "$TOKEN" "$FP_B" || :)
+# Linux reads /proc/sys/kernel/random/boot_id before the environment fallback.
+printf '%s\n' other-boot > "$TEST_TMP/other-boot-id"
+stale=$(NACTOPUS_BOOT_ID_FILE="$TEST_TMP/other-boot-id" run_src source-confirm https://mock.local/bind/nactopus.json "$TOKEN" "$FP_B" || :)
 printf '%s' "$stale" | jq -e '.ok == false and .code == "stale_preview"' >/dev/null
 ok "preview token is bound to boot ID"
 prev=$(run_src source-preview https://mock.local/bind/nactopus.json)

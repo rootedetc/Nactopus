@@ -1133,12 +1133,6 @@ sleep 2
 assert_eq "$(jq -r '.last_request.action' "$RUN/state.json")" "sync" "duplicate request ID deduplicated"
 assert_eq "$(jq -r '.last_request.ok' "$RUN/state.json")" "true" "deduplicated request preserved previous result"
 
-# Oversized request (>16384 bytes)
-python3 -c 'print("{\"id\":\"big\",\"action\":\"status\",\"pad\":\"" + "a"*17000 + "\"}")' > "$RUN/req"
-sleep 2
-assert_eq "$(jq -r '.last_request.ok' "$RUN/state.json")" "false" "oversized request rejected"
-assert_eq "$(jq -r '.last_request.error' "$RUN/state.json")" "Request too large." "oversized request error message"
-
 wait_state() {
     for tick in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do
         if jq -e "$1" "$state" >/dev/null; then return; fi
@@ -1147,6 +1141,13 @@ wait_state() {
     cat "$state" >&2
     fail_test "$2"
 }
+
+# Oversized request (>16384 bytes)
+python3 -c 'print("{\"id\":\"big\",\"action\":\"status\",\"pad\":\"" + "a"*17000 + "\"}")' > "$RUN/req"
+wait_state '.last_request.error=="Request too large."' "oversized request"
+assert_eq "$(jq -r '.last_request.ok' "$RUN/state.json")" "false" "oversized request rejected"
+assert_eq "$(jq -r '.last_request.error' "$RUN/state.json")" "Request too large." "oversized request error message"
+
 printf '{}{}' > "$RUN/req"
 wait_state '.last_request.error=="Malformed JSON request."' "multiple objects"
 ok "reject concatenated objects"
