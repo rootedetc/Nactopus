@@ -13,7 +13,7 @@ pub mod tour;
 pub mod ui;
 pub mod worker;
 pub mod version {
-    pub const VERSION: &str = "0.1.0";
+    pub const VERSION: &str = "0.1.1";
     pub const FIRMWARE: &str = "44.07.33.32";
     pub const PRODUCT: &str = "Nactopus Installer";
 }

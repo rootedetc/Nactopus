@@ -20,6 +20,7 @@ sys.path.insert(0, str(HERE))
 import nactopus_helper as helper  # noqa: E402
 
 FIXTURE_STOCK_MD5 = "0a06510926c00a3d4c36e57f58a03e47"
+REPO_VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
 def make_stock_page() -> bytes:
@@ -58,7 +59,7 @@ def make_stock_page() -> bytes:
 def base_policy(**overrides):
     policy = {
         "format": "nactopus-installer-policy-v1",
-        "expected_version": "0.1.0",
+        "expected_version": REPO_VERSION,
         "expected_firmware": "44.07.33.32",
         "expected_wave": "Wave 4",
         "stock_md5": "0a06510926c00a3d4c36e57f58a03e47",
@@ -165,7 +166,7 @@ class HelperTests(unittest.TestCase):
     def test_checks_block_overlay_as_stock_missing_thresholds_and_conflicts(self):
         existing = facts_text(
             install_dir="present",
-            managed_version="0.1.0",
+            managed_version=REPO_VERSION,
             overlay_mounted="yes",
             rescue_available="yes",
             rescue_overlay_disabled="no",
@@ -201,7 +202,7 @@ class HelperTests(unittest.TestCase):
     def test_verify_install_and_post_restart_checks(self):
         existing = facts_text(
             install_dir="present",
-            managed_version="0.1.0",
+            managed_version=REPO_VERSION,
             overlay_mounted="no",
             rescue_available="yes",
             state_valid="yes",
@@ -220,7 +221,7 @@ class HelperTests(unittest.TestCase):
             "kind": "verify_install",
             "text": existing,
             "params": {
-                "expected_version": "0.1.0",
+                "expected_version": REPO_VERSION,
                 "mode": "reinstall",
                 "expected_root_ro": True,
                 "expected_state_digest": hashlib.sha256(b"").hexdigest(),
@@ -235,7 +236,7 @@ class HelperTests(unittest.TestCase):
         post = helper.op_parse_remote(self.ctx, {
             "kind": "verify_post",
             "text": existing.replace("boot_id=boot-before", "boot_id=boot-after"),
-            "params": {"expected_version": "0.1.0", "boot_before": "boot-before"},
+            "params": {"expected_version": REPO_VERSION, "boot_before": "boot-before"},
         })["verification"]
         self.assertTrue(post["new_boot"])
         self.assertTrue(post["daemon_healthy"])
@@ -244,7 +245,7 @@ class HelperTests(unittest.TestCase):
         same = helper.op_parse_remote(self.ctx, {
             "kind": "verify_post",
             "text": existing,
-            "params": {"expected_version": "0.1.0", "boot_before": "boot-before"},
+            "params": {"expected_version": REPO_VERSION, "boot_before": "boot-before"},
         })["verification"]
         self.assertFalse(same["new_boot"])
 
@@ -272,7 +273,7 @@ class HelperTests(unittest.TestCase):
                 "bundle_sha256": "b" * 64,
                 "stock_sha256": "c" * 64,
                 "stock_md5": FIXTURE_STOCK_MD5,
-                "expected_version": "0.1.0",
+                "expected_version": REPO_VERSION,
                 "mode": "fresh",
                 "tile": "tab",
             },
@@ -285,7 +286,7 @@ class HelperTests(unittest.TestCase):
         self.assertNotIn("rm -f \"$MARKER\"", commit)
         finalize = helper.op_remote_script(self.ctx, {
             "name": "finalize_install",
-            "params": {"run_id": "run-1", "expected_version": "0.1.0"},
+            "params": {"run_id": "run-1", "expected_version": REPO_VERSION},
         })["script"]
         self.assertIn("NACTOPUS_DESKTOP_FINALIZE=ok", finalize)
         with self.assertRaises(helper.HelperError):
@@ -332,9 +333,9 @@ class HelperTests(unittest.TestCase):
             release_dir = tmp / "release"
             release_dir.mkdir()
             manifest = release_dir / "nactopus-release.json"
-            archive = release_dir / "nactopus-update-0.1.0.tar.gz"
+            archive = release_dir / f"nactopus-update-{REPO_VERSION}.tar.gz"
             archive.write_bytes(b"fixture")
-            manifest.write_text(json.dumps({"version": "0.1.0", "firmware": ["44.07.33.32"], "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}))
+            manifest.write_text(json.dumps({"version": REPO_VERSION, "firmware": ["44.07.33.32"], "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}))
             subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(key), "-out", str(manifest) + ".sig", str(manifest)], check=True, capture_output=True)
             policy = tmp / "policy.json"
             policy.write_text(json.dumps(base_policy(
@@ -345,7 +346,7 @@ class HelperTests(unittest.TestCase):
             ctx = helper.Context(ROOT, policy)
             result = helper.op_verify_release(ctx, {})
             self.assertTrue(result["release"]["signed"])
-            self.assertEqual(result["release"]["version"], "0.1.0")
+            self.assertEqual(result["release"]["version"], REPO_VERSION)
             self.assertTrue(ctx.verified_release_digest)
             archive.write_bytes(b"changed")
             with self.assertRaises(helper.HelperError) as cm:
@@ -357,7 +358,7 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(cm.exception.code, "release_archive_missing")
             self.assertIsNone(ctx.verified_release_digest)
             # Tamper with the manifest: verification must fail.
-            manifest.write_text(manifest.read_text().replace('"0.1.0"', '"0.9.9"'))
+            manifest.write_text(manifest.read_text().replace(f'"{REPO_VERSION}"', '"0.9.9"'))
             with self.assertRaises(helper.HelperError) as cm:
                 helper.op_verify_release(ctx, {})
             self.assertEqual(cm.exception.code, "release_signature_invalid")

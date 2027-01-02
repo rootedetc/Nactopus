@@ -7,4 +7,4 @@ Icon=nactopus-installer
 Terminal=false
 Categories=Utility;System;
 StartupWMClass=design.nactopus.NactopusInstaller
-X-AppImage-Version=0.1.0
+X-AppImage-Version=0.1.1

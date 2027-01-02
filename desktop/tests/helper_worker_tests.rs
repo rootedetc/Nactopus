@@ -25,7 +25,7 @@ fn helper_script() -> PathBuf {
 fn fixture_policy(dir: &std::path::Path) -> PathBuf {
     let policy = json!({
         "format": "nactopus-installer-policy-v1",
-        "expected_version": "0.1.0",
+        "expected_version": "0.1.1",
         "expected_firmware": "44.07.33.32",
         "expected_wave": "Wave 4",
         "stock_md5": "0a06510926c00a3d4c36e57f58a03e47",
