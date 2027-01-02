@@ -121,7 +121,8 @@ def write(path: Path, text: str, mode: int | None = None):
 
 def test_version_and_target():
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    assert version == "0.1.0", f"Expected first release 0.1.0, got {version!r}"
+    assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), f"Expected X.Y.Z, got {version!r}"
+    run([sys.executable, ROOT / "tools/bump_version.py", "--check"])
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "44.07.33.32" in readme, "README must name the supported Wave 4 firmware"
     assert "PSA NAC" in readme
@@ -134,7 +135,7 @@ def test_official_source_and_no_fabricated_keys():
     assert len(official) == 1, "exactly one official source expected"
     src = official[0]
     assert src.get("url") == OFFICIAL_RAW_URL, (
-        "keep the existing official raw URL in 0.1.0; got " + repr(src.get("url"))
+        "keep the existing official raw URL; got " + repr(src.get("url"))
     )
     assert src.get("official") is True and src.get("enabled") is True
 
@@ -835,7 +836,7 @@ def test_store_launcher_myapps_contract():
 
 def main():
     checks = [
-        ("repository: first release version and target firmware", test_version_and_target),
+        ("repository: release version and target firmware", test_version_and_target),
         ("repository: official raw source and no fabricated keys", test_official_source_and_no_fabricated_keys),
         ("repository: repo/index.json remains display fixtures only", test_repo_index_is_display_fixture_only),
         ("fixtures: shared first-release vectors", test_first_release_fixture_vectors),

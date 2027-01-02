@@ -4,7 +4,7 @@ These checks run entirely on a host checkout with synthetic fixtures. They do **
 
 ```sh
 # Fast static/local acceptance checks (docs, fixtures, package lifecycle, release builder,
-# signing formula, and presence/smoke checks for 0.1.0 components).
+# signing formula, and presence/smoke checks for release components).
 python3 tests/acceptance/test_local_acceptance.py
 
 # Every mandatory host suite listed in docs/FIRST_RELEASE.md, including missing-suite detection.
@@ -28,7 +28,7 @@ Output uses three distinct statuses:
 
 ## What `test_local_acceptance.py` covers
 
-1. Repository invariants: `VERSION` stays `0.1.0`; the README names Wave 4 firmware `44.07.33.32`; `etc/sources.json` keeps the existing official raw URL; no private/fabricated key material; `repo/index.json` remains `example: true` display fixtures with null URLs/all-zero digests; no stock factory page in the checkout.
+1. Repository invariants: `VERSION` uses `X.Y.Z` and passes `tools/bump_version.py --check`; the README names Wave 4 firmware `44.07.33.32`; `etc/sources.json` keeps the existing official raw URL; no private/fabricated key material; `repo/index.json` remains `example: true` display fixtures with null URLs/all-zero digests; no stock factory page in the checkout.
 2. Shared fixture sanity for `tests/fixtures/first-release.json`.
 3. Documentation and gallery checks: required guides exist, local Markdown links resolve, exactly the current four README screenshots exist as 1920×720 PNGs with demo/fixture and non-device provenance, and the removed historical gallery is not restored. Contract checks require the redesigned **Check Source** / **Verified publisher** / **Not verified** / **Add Source Anyway** flow, reject obsolete trust-toggle/key-action wording, and cover `check-self-update`, fail-closed `requires_reinstall`, certified `--allow-self-update`, `update_all` and the absence of a published public update URL.
 4. Legacy-supported package workflow in a disposable isolated `NACTOPUS_ROOT`: deterministic `pack_pkg.py` build, archive hygiene rejection, fake-curl legacy sync, install/enable/settings disable/apply-failure rollback/uninstall, no NAND logs/backups/cache, no host/device access.
