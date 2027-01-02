@@ -2,7 +2,7 @@
 
 All notable changes to Nactopus are documented in this file.
 
-## [0.1.1] - 2027-01-02
+## [0.2.0] - 2027-01-02
 
 ### Added
 - **Native popup prompts for scripts & apps:** New `daemon/nactopus-prompt.sh` (`confirm`, `choose`, `notice` with non-interactive fallback) wired through `nactopusd.sh` `prompt_answer` IPC and a new `QtQuick 2.0` `ui/components/PromptDialog.qml` modal.

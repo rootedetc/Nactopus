@@ -1,7 +1,7 @@
 ; Nactopus Installer per-user setup script for Inno Setup 6.3.2.
 ; Installs only desktop app files; never touches a NAC or device.
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.2.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "."
@@ -10,7 +10,7 @@
   #define OutputDir "."
 #endif
 #ifndef OutputBaseFilename
-  #define OutputBaseFilename "Nactopus-Installer-0.1.1-Windows-x64-setup"
+  #define OutputBaseFilename "Nactopus-Installer-0.2.0-Windows-x64-setup"
 #endif
 #ifndef SetupIconFile
   #define SetupIconFile ""
