@@ -2,6 +2,14 @@
 
 All notable changes to Nactopus are documented in this file.
 
+## [0.2.1] - 2027-01-02
+
+### Added
+- **One-command version bumping:** Added `tools/bump_version.py <X.Y.Z | --check>` and switched Rust version constants (`desktop/src/lib.rs`, `desktop/src/model.rs`) to `env!("CARGO_PKG_VERSION")`.
+
+### Changed
+- **Unblocked open-source desktop installer testing:** Unset `thresholds_kb` entries in `desktop/release/release-policy.json` now report advisory `pass` instead of hard-blocking installation in `desktop/helper/nactopus_helper.py` (configured thresholds still fail closed when below minimum).
+
 ## [0.2.0] - 2027-01-02
 
 ### Added

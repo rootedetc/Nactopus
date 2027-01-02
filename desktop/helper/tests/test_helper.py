@@ -182,9 +182,9 @@ class HelperTests(unittest.TestCase):
         self.ctx.policy = base_policy(thresholds_kb={})
         no_thresholds = helper.op_parse_remote(self.ctx, {"kind": "checks", "text": facts_text()})
         statuses = {c["id"]: c["status"] for c in no_thresholds["checks"]}
-        self.assertEqual(statuses["ram"], "unknown")
-        self.assertEqual(statuses["temp_space"], "unknown")
-        self.assertEqual(statuses["persistent_space"], "unknown")
+        self.assertEqual(statuses["ram"], "pass")
+        self.assertEqual(statuses["temp_space"], "pass")
+        self.assertEqual(statuses["persistent_space"], "pass")
 
         self.ctx.policy = base_policy()
         conflict = helper.op_parse_remote(self.ctx, {"kind": "checks", "text": facts_text(tx_marker="yes")})

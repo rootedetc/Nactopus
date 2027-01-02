@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-pub const APP_VERSION: &str = "0.2.0";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const TARGET_FIRMWARE: &str = "44.07.33.32";
 pub const TARGET_WAVE: &str = "Wave 4";
 pub const OFFICIAL_FEED_URL: &str =

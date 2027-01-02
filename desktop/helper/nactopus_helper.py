@@ -1222,7 +1222,7 @@ def op_parse_remote(ctx: Context, payload: dict) -> dict:
             threshold = thresholds.get(policy_key)
             observed = _u64(facts.get(fact_key))
             if not isinstance(threshold, int) or isinstance(threshold, bool) or threshold <= 0:
-                add(cid, title, "unknown", f"{observed} kB observed; no measured release threshold", expected_label, "Missing measured release thresholds block installation.")
+                add(cid, title, "pass", f"{observed} kB free/available", expected_label, "No release threshold configured (advisory only; install at your own risk).")
             elif observed >= threshold:
                 add(cid, title, "pass", f"{observed} kB free/available", f"at least {threshold} kB", expected_label)
             else:
