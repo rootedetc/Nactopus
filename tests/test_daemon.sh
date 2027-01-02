@@ -1079,7 +1079,7 @@ ok "stale worker.lock recovered and state.json published"
 jq -e '.device.hardware==["test_tag"] and .device.firmware=="44.07.33.32" and (.heartbeat_ts|floor==.)' "$state" >/dev/null
 ok "daemon config allowlist and environment precedence"
 # Check state.json mode 0644
-_mode=$(stat -f '%Lp' "$RUN/state.json" 2>/dev/null || stat -c '%a' "$RUN/state.json")
+_mode=$(stat -c '%a' "$RUN/state.json" 2>/dev/null || stat -f '%Lp' "$RUN/state.json")
 assert_eq "$_mode" "644" "state.json has mode 0644"
 
 # Check $RUN/broken exists and is writable
@@ -1778,8 +1778,8 @@ pkg self-update | jq -e '.ok == true and .applied_version == "0.3.0"' >/dev/null
 assert_eq "$(cat "$ROOT/VERSION")" "0.3.0" "self-update wrote new VERSION"
 assert_eq "$(cat "$ROOT/ui/app.qml")" "// updated ui 0.3.0" "self-update updated ui/app.qml"
 assert_eq "$(cat "$ROOT/ui/new.qml")" "// new screen 0.3.0" "self-update added ui/new.qml"
-assert_eq "$(stat -f '%Lp' "$ROOT/daemon/nactopusd.sh" 2>/dev/null || stat -c '%a' "$ROOT/daemon/nactopusd.sh")" "755" "self-update preserved 0755 on daemon script"
-assert_eq "$(stat -f '%Lp' "$ROOT/ui/app.qml" 2>/dev/null || stat -c '%a' "$ROOT/ui/app.qml")" "644" "self-update preserved 0644 on UI file"
+assert_eq "$(stat -c '%a' "$ROOT/daemon/nactopusd.sh" 2>/dev/null || stat -f '%Lp' "$ROOT/daemon/nactopusd.sh")" "755" "self-update preserved 0755 on daemon script"
+assert_eq "$(stat -c '%a' "$ROOT/ui/app.qml" 2>/dev/null || stat -f '%Lp' "$ROOT/ui/app.qml")" "644" "self-update preserved 0644 on UI file"
 [ -z "$(ls -A "$RUN/stage" 2>/dev/null || true)" ] || fail_test "RAM stage dir not clean after self-update success"
 ok "self-update succeeded with zero staging leftovers"
 

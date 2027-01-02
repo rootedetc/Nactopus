@@ -50,10 +50,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends jq curl openssl python3
+          sudo apt-get install -y --no-install-recommends jq curl openssl python3 bubblewrap
           if ! command -v node >/dev/null 2>&1; then
             sudo apt-get install -y --no-install-recommends nodejs
           fi
+          python3 -m pip install --quiet pillow
           bash --version | head -n 1
           jq --version
           curl --version | head -n 1

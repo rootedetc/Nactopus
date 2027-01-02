@@ -483,7 +483,7 @@ assert_eq "$(cat "$I1/opt/nactopus/daemon/resolve.jq")" "$(cat "$PKG/daemon/reso
 assert_eq "$(cat "$I1/opt/nactopus/etc/keys/official.pub")" "$(cat "$PKG/etc/keys/official.pub")" "install ships etc/keys public pin"
 assert_file "$I1/opt/nactopus/VERSION" "install copies VERSION"
 assert_eq "$(cat "$I1/opt/nactopus/VERSION")" "$(cat "$REPO_ROOT/VERSION")" "install writes VERSION content"
-version_mode="$(stat -f '%Lp' "$I1/opt/nactopus/VERSION" 2>/dev/null || stat -c '%a' "$I1/opt/nactopus/VERSION")"
+version_mode="$(stat -c '%a' "$I1/opt/nactopus/VERSION" 2>/dev/null || stat -f '%Lp' "$I1/opt/nactopus/VERSION")"
 assert_eq "$version_mode" "644" "install sets VERSION mode 0644"
 assert_eq "$(cat "$I1/opt/nactopus/wave")" "Wave 4" "install writes Wave 4"
 for u in nactopus-rescue nactopus-rescue-watch nactopus-overlay nactopus-guard nactopusd; do
@@ -690,7 +690,7 @@ assert_eq "$(cat "$RN/opt/nactopus/etc/ca-bundle.crt")" "new ca" "reinstall upda
 assert_eq "$(cat "$RN/opt/nactopus/packages/demo/manifest.json")" "package sentinel" "reinstall preserves packages"
 assert_eq "$(cat "$RN/opt/nactopus/config/demo.json")" "configuration sentinel" "reinstall preserves config"
 assert_eq "$(cat "$RN/opt/nactopus/state/boot-count")" "state sentinel" "reinstall preserves state"
-assert_eq "$(stat -f '%Lp' "$RN/opt/nactopus/config" 2>/dev/null || stat -c '%a' "$RN/opt/nactopus/config")" "700" "reinstall preserves config directory mode"
+assert_eq "$(stat -c '%a' "$RN/opt/nactopus/config" 2>/dev/null || stat -f '%Lp' "$RN/opt/nactopus/config")" "700" "reinstall preserves config directory mode"
 assert_contains "$(cat "$RN/etc/systemd/system/nactopusd.service")" "# reinstall test unit marker" "reinstall replaces systemd unit"
 assert_eq "$(readlink "$RN/etc/systemd/system/oip-cpi-mandatory.target.wants/nactopusd.service")" "/etc/systemd/system/nactopusd.service" "reinstall keeps unit activation link"
 for leftover in .nactopus-reinstall-journal .nactopus-reinstall-stage .nactopus-reinstall-old .nactopus-reinstall-meta; do

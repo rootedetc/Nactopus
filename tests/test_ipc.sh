@@ -249,7 +249,7 @@ FP="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
 echo "=== 1. Startup snapshot and legacy compatibility ==="
 wait_for '.daemon_alive == true and .last_request.id == ""' "daemon startup"
-_mode=$(stat -f '%Lp' "$STATE" 2>/dev/null || stat -c '%a' "$STATE")
+_mode=$(stat -c '%a' "$STATE" 2>/dev/null || stat -f '%Lp' "$STATE")
 assert_eq "$_mode" "644" "state.json mode 0644"
 assert_eq "$(jq -c '.last_result' "$STATE")" "null" "initial last_result is null"
 jq -e '.last_request == {id:"",action:"",ok:true,error:""}' "$STATE" >/dev/null
